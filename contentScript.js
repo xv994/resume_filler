@@ -11,7 +11,7 @@ const FEATURE_FLAG_KEY = 'cv_resume_feature_enabled';
 let featureEnabled = false;
 let blocksCache = [];
 let hideTimer = null;
-let hideDelay = 800;
+let hideDelay = 800; // 从设置读取的延迟，用于鼠标离开面板后以及初次展示的自动关闭
 
 function createFloatPanel() {
   let panel = document.getElementById(FLOAT_PANEL_ID);
@@ -33,21 +33,47 @@ function createFloatPanel() {
   panel.style.padding = '6px 6px 8px';
   panel.style.display = 'none';
   panel.style.lineHeight = '1.35';
-  panel.innerHTML = '<div style="font-size:11px; color:#64748b; margin-bottom:4px;">选择信息块填充</div>'
-    +'<div id="__cv_panel_list"></div>'
-    +'<div style="margin-top:4px; text-align:right;">'
-    +'<button id="__cv_close_btn" style="padding:2px 6px; font-size:11px; cursor:pointer;">关闭</button>'
-    +'</div>';
+  panel.innerHTML = `
+    <div style="font-size:11px; color:#64748b; margin-bottom:4px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <span>选择信息块填充</span>
+      <button id="__cv_toggle_add" style="padding:2px 6px; font-size:11px; cursor:pointer;">新增</button>
+    </div>
+    <div id="__cv_quick_add" style="display:none; border:1px solid #e2e8f0; border-radius:6px; padding:6px; background:#f8fafc; margin-bottom:6px;">
+      <input id="__cv_add_title" placeholder="标题(可空)" style="width:100%; box-sizing:border-box; padding:4px 6px; font-size:12px; margin-bottom:4px; border:1px solid #cbd5e1; border-radius:4px;" />
+      <textarea id="__cv_add_content" rows="3" placeholder="内容" style="width:100%; box-sizing:border-box; padding:4px 6px; font-size:12px; border:1px solid #cbd5e1; border-radius:4px; resize:vertical;"></textarea>
+      <div style="display:flex; justify-content:space-between; margin-top:4px;">
+        <span id="__cv_add_status" style="font-size:11px; color:#64748b; display:none;">已保存</span>
+        <div style="text-align:right; display:flex; gap:4px;">
+          <button id="__cv_add_cancel" style="padding:2px 6px; font-size:11px; cursor:pointer;">取消</button>
+          <button id="__cv_add_save" style="padding:2px 8px; font-size:11px; cursor:pointer; background:#2563eb; color:#fff; border:1px solid #1d4ed8; border-radius:4px;">保存</button>
+        </div>
+      </div>
+    </div>
+    <div id="__cv_panel_list"></div>
+    <div style="margin-top:4px; text-align:right;">
+      <button id="__cv_close_btn" style="padding:2px 6px; font-size:11px; cursor:pointer;">关闭</button>
+    </div>`;
   document.documentElement.appendChild(panel);
   panel.addEventListener('mouseenter', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } });
   panel.addEventListener('mouseleave', scheduleHidePanel);
   panel.querySelector('#__cv_close_btn').addEventListener('click', () => hidePanel());
+  // 用户在面板内部点击（选择 / 编辑 / 保存）视为“活跃”，清除当前隐藏计时，延长停留
+  panel.addEventListener('click', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } });
+  // 打字或聚焦输入时也保持面板不隐藏，避免编辑过程中突然消失
+  panel.addEventListener('focusin', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } }, true);
+  panel.addEventListener('keydown', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } }, true);
+  initQuickAdd(panel);
   return panel;
 }
 
-function scheduleHidePanel() {
+// 计划隐藏面板
+// immediateOk: 在 hideDelay === 0 时是否允许立即隐藏；初次显示时我们不希望立刻隐藏
+function scheduleHidePanel(immediateOk = true) {
   if (hideTimer) clearTimeout(hideTimer);
-  if (hideDelay === 0) { hidePanel(); return; }
+  if (hideDelay === 0) {
+    if (immediateOk) hidePanel();
+    return;
+  }
   hideTimer = setTimeout(() => hidePanel(), hideDelay);
 }
 function loadHideDelay() {
@@ -69,6 +95,10 @@ function showPanelAt(x, y) {
   panel.style.top = y + 'px';
   panel.style.display = 'block';
   if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+  // 修复：之前只有当鼠标先进入再离开面板才会触发自动关闭；
+  // 现在在初次展示后就开始计时（不打断用户快速移动到面板的机会）。
+  // 若用户进入面板，mouseenter 会清除计时。
+  scheduleHidePanel(false); // false => hideDelay=0 时不立刻关闭
 }
 
 async function loadBlocks() {
@@ -109,6 +139,88 @@ function renderPanelList() {
         sendFill(block.content);
         hidePanel();
       }
+    });
+  });
+}
+
+// ====== Quick Add Block ======
+function initQuickAdd(panelRoot) {
+  const toggleBtn = panelRoot.querySelector('#__cv_toggle_add');
+  const wrap = panelRoot.querySelector('#__cv_quick_add');
+  const titleInput = panelRoot.querySelector('#__cv_add_title');
+  const contentInput = panelRoot.querySelector('#__cv_add_content');
+  const saveBtn = panelRoot.querySelector('#__cv_add_save');
+  const cancelBtn = panelRoot.querySelector('#__cv_add_cancel');
+  const statusEl = panelRoot.querySelector('#__cv_add_status');
+  if (!toggleBtn) return;
+
+  const showWrap = (show) => {
+    wrap.style.display = show ? 'block' : 'none';
+    if (show) {
+      // 阻止自动隐藏：进入编辑区域也会触发 mouseenter 已清除 timer；这里再保险防止正在编辑被关闭
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      titleInput.value = '';
+      contentInput.value = '';
+      statusEl.style.display = 'none';
+      setTimeout(()=> contentInput.focus(), 0);
+    }
+  };
+
+  toggleBtn.addEventListener('click', () => {
+    if (wrap.style.display === 'none') showWrap(true); else showWrap(false);
+  });
+  cancelBtn.addEventListener('click', () => showWrap(false));
+
+  saveBtn.addEventListener('click', async () => {
+    const rawContent = contentInput.value.trim();
+    if (!rawContent) {
+      contentInput.focus();
+      contentInput.style.outline = '2px solid #dc2626';
+      setTimeout(()=> contentInput.style.outline='', 900);
+      return;
+    }
+    const rawTitle = titleInput.value.trim();
+    try {
+      const newBlock = await quickAddBlock({ title: rawTitle, content: rawContent });
+      statusEl.textContent = '已保存';
+      statusEl.style.display = 'inline';
+      // 刷新列表
+      await refreshBlocksCache();
+      renderPanelList();
+      // 高亮刚添加的（可选：暂时滚动到顶部）
+      const list = panelRoot.querySelector('#__cv_panel_list');
+      if (list) list.scrollTop = 0;
+      // 保留输入框便于继续添加；如果想自动关闭可 showWrap(false)
+      contentInput.value = '';
+      titleInput.value = '';
+      contentInput.focus();
+    } catch (e) {
+      statusEl.textContent = '失败: ' + e.message;
+      statusEl.style.display = 'inline';
+    }
+  });
+}
+
+async function quickAddBlock({ title, content }) {
+  return new Promise((resolve, reject) => {
+    chrome.storage.local.get(['cv_resume_blocks'], obj => {
+      const list = Array.isArray(obj['cv_resume_blocks']) ? obj['cv_resume_blocks'] : [];
+      const now = Date.now();
+      const block = {
+        id: crypto.randomUUID(),
+        title: title || '未命名',
+        content: content || '',
+        createdAt: now,
+        updatedAt: now
+      };
+      list.push(block);
+      chrome.storage.local.set({ 'cv_resume_blocks': list }, () => {
+        if (chrome.runtime.lastError) {
+          reject(new Error(chrome.runtime.lastError.message));
+        } else {
+          resolve(block);
+        }
+      });
     });
   });
 }
@@ -185,6 +297,11 @@ function injectHighlightStyleOnce() {
 
 window.addEventListener('click', async (e) => {
   const target = e.target;
+  const panel = document.getElementById(FLOAT_PANEL_ID);
+  // 如果点击发生在浮动面板内部（包括快速新增输入框），不触发重新定位/显示逻辑
+  if (panel && panel.contains(target)) {
+    return; // 直接忽略，保持当前面板位置
+  }
   if (isFillable(target)) {
     lastActiveElement = target;
     applyHighlight(target);
@@ -197,18 +314,17 @@ window.addEventListener('click', async (e) => {
       const viewportHeight = window.innerHeight;
       let x = e.clientX + 12;
       let y = e.clientY + 12;
-      const panel = createFloatPanel();
-      panel.style.display = 'block';
+      const panel2 = createFloatPanel();
+      panel2.style.display = 'block';
       // 预设尺寸后再调整避免溢出
-      const panelWidth = panel.offsetWidth || 240;
-      const panelHeight = panel.offsetHeight || 200;
+      const panelWidth = panel2.offsetWidth || 240;
+      const panelHeight = panel2.offsetHeight || 200;
       if (x + panelWidth > viewportWidth - 8) x = viewportWidth - panelWidth - 8;
       if (y + panelHeight > viewportHeight - 8) y = viewportHeight - panelHeight - 8;
       showPanelAt(x, y);
     }
   } else {
     // 非可填充：如果点击不在面板内部则延迟隐藏
-    const panel = document.getElementById(FLOAT_PANEL_ID);
     if (panel && !panel.contains(target)) {
       scheduleHidePanel();
     }

@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "CV Resume Filler",
     "description": "在任意招聘/简历网站快速填充个人简历信息。",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "action": {
         "default_title": "简历填充",
         "default_popup": "popup.html"
