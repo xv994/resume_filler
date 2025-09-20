@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>设置 - 简历填充</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+body { font-family: system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif; margin:0; background:#f5f7fa; }
+#wrap { max-width:640px; margin:0 auto; padding:20px 24px 60px; }
+h1 { font-size:22px; margin:0 0 18px; }
+fieldset { border:1px solid #e2e8f0; border-radius:8px; padding:16px 18px; background:#fff; margin-bottom:24px; }
+legend { padding:0 8px; font-weight:600; }
+label { display:block; margin:10px 0 4px; font-size:13px; }
+input[type=number] { padding:6px 10px; font-size:14px; width:160px; }
+button { cursor:pointer; padding:8px 16px; font-size:14px; border-radius:6px; border:1px solid #2563eb; background:#2563eb; color:#fff; }
+button.secondary { background:#64748b; border-color:#64748b; }
+.note { font-size:12px; color:#64748b; line-height:1.5; }
+footer { margin-top:40px; font-size:12px; color:#94a3b8; text-align:center; }
+.success-msg { color:#16a34a; font-size:12px; margin-left:10px; }
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <h1>设置</h1>
+    <fieldset>
+      <legend>浮动面板</legend>
+      <label for="hideDelayInput">鼠标移出后自动关闭延迟 (毫秒)</label>
+      <input id="hideDelayInput" type="number" min="0" step="100" />
+      <div class="note">数值为 0 表示鼠标移出立即关闭。建议 400 ~ 1200 范围内。</div>
+      <div style="margin-top:12px;">
+        <button id="saveBtn">保存</button>
+        <span id="saveStatus" class="success-msg" style="display:none;">已保存</span>
+      </div>
+    </fieldset>
+    <div>
+      <button class="secondary" id="backBtn">返回管理</button>
+    </div>
+    <footer>简历填充扩展 — 设置</footer>
+  </div>
+  <script type="module" src="settings.js"></script>
+</body>
+</html>

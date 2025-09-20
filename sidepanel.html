@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>简历填充侧边栏</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <div id="app">
+    <header>
+      <h1>简历信息库</h1>
+      <button id="addBtn" class="primary">新增信息块</button>
+    </header>
+
+    <section id="editorSection" class="hidden">
+      <h2 id="editorTitle">新增信息块</h2>
+      <label>标题 <input id="titleInput" placeholder="如：自我介绍" /></label>
+      <label>内容 <textarea id="contentInput" rows="6" placeholder="输入该信息块内容"></textarea></label>
+      <div class="actions">
+        <button id="saveBlockBtn" class="primary">保存</button>
+        <button id="cancelEditBtn">取消</button>
+      </div>
+    </section>
+
+    <section>
+      <ul id="blockList" class="block-list"></ul>
+      <p id="emptyTip" class="empty">暂无信息块，点击上方“新增信息块”添加。</p>
+    </section>
+
+    <footer>
+      <small>提示：先在页面点击一个输入框，再点击信息块即可填充。</small>
+    </footer>
+  </div>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>

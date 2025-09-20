@@ -1,0 +1,170 @@
+import { listBlocks, addBlock, updateBlock, removeBlock, saveBlocks } from './storage.js';
+
+const blockListEl = document.getElementById('blockList');
+const emptyTipEl = document.getElementById('emptyTip');
+const addBtn = document.getElementById('addBtn');
+const editorSection = document.getElementById('editorSection');
+const editorTitle = document.getElementById('editorTitle');
+const titleInput = document.getElementById('titleInput');
+const contentInput = document.getElementById('contentInput');
+const saveBlockBtn = document.getElementById('saveBlockBtn');
+const cancelEditBtn = document.getElementById('cancelEditBtn');
+const searchInput = document.getElementById('searchInput');
+const backBtn = document.getElementById('backBtn');
+const exportBtn = document.getElementById('exportBtn');
+const importBtn = document.getElementById('importBtn');
+const importFileInput = document.getElementById('importFile');
+
+let editingId = null;
+let allBlocks = [];
+
+function resetEditor() {
+  editingId = null;
+  titleInput.value = '';
+  contentInput.value = '';
+  editorTitle.textContent = '新增信息块';
+}
+function showEditor(show) { editorSection.classList.toggle('hidden', !show); }
+function escapeHtml(str='') { return str.replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[s])); }
+function startEdit(block) {
+  editingId = block.id;
+  titleInput.value = block.title;
+  contentInput.value = block.content;
+  editorTitle.textContent = '编辑信息块';
+  showEditor(true);
+}
+
+async function refreshList() {
+  allBlocks = await listBlocks();
+  renderFiltered();
+}
+
+function renderFiltered() {
+  const keyword = searchInput.value.trim().toLowerCase();
+  const blocks = !keyword ? allBlocks : allBlocks.filter(b => (b.title + '\n' + b.content).toLowerCase().includes(keyword));
+  blockListEl.innerHTML = '';
+  if (!blocks.length) {
+    emptyTipEl.style.display = 'block';
+  } else {
+    emptyTipEl.style.display = 'none';
+  }
+  blocks.sort((a,b)=> b.updatedAt - a.updatedAt).forEach(b => {
+    const li = document.createElement('li');
+    li.className = 'block-item';
+    li.dataset.id = b.id;
+    li.innerHTML = `
+      <div class="item-actions">
+        <button data-act="edit">编辑</button>
+        <button data-act="delete" class="danger">删</button>
+      </div>
+      <h3>${escapeHtml(b.title)}</h3>
+      <pre>${escapeHtml(b.content)}</pre>
+    `;
+    li.addEventListener('click', (e) => {
+      const act = e.target.getAttribute('data-act');
+      if (act === 'edit') { e.stopPropagation(); startEdit(b); return; }
+      if (act === 'delete') { e.stopPropagation(); if (confirm('确认删除该信息块?')) { removeBlock(b.id).then(refreshList); } return; }
+    });
+    blockListEl.appendChild(li);
+  });
+}
+
+addBtn.addEventListener('click', () => { resetEditor(); showEditor(true); titleInput.focus(); });
+cancelEditBtn.addEventListener('click', () => { showEditor(false); });
+searchInput.addEventListener('input', () => renderFiltered());
+backBtn.addEventListener('click', () => { chrome.tabs.create({ url: 'chrome://extensions/' }); });
+
+saveBlockBtn.addEventListener('click', async () => {
+  const title = titleInput.value.trim();
+  const content = contentInput.value;
+  if (!content) { alert('内容不能为空'); return; }
+  try {
+    if (editingId) {
+      await updateBlock(editingId, { title, content });
+    } else {
+      await addBlock({ title, content });
+    }
+    showEditor(false);
+    await refreshList();
+  } catch (e) {
+    alert(e.message);
+  }
+});
+
+refreshList();
+
+// ===== 导出 =====
+function exportBlocks() {
+  const data = JSON.stringify(allBlocks, null, 2);
+  const blob = new Blob([data], { type: 'application/json;charset=utf-8' });
+  const a = document.createElement('a');
+  const ts = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const fileName = `cv_blocks_${ts.getFullYear()}${pad(ts.getMonth()+1)}${pad(ts.getDate())}_${pad(ts.getHours())}${pad(ts.getMinutes())}${pad(ts.getSeconds())}.json`;
+  a.download = fileName;
+  a.href = URL.createObjectURL(blob);
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 0);
+}
+
+exportBtn?.addEventListener('click', () => {
+  if (!allBlocks.length) { if (!confirm('当前没有信息块，仍要导出空文件?')) return; }
+  exportBlocks();
+});
+
+// ===== 导入 =====
+importBtn?.addEventListener('click', () => { importFileInput.click(); });
+importFileInput?.addEventListener('change', handleImportFile);
+
+async function handleImportFile(e) {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    if (file.size > 1024 * 1024 * 2) { // 2MB 限制
+      alert('文件过大，最大允许 2MB');
+      e.target.value = '';
+      return;
+    }
+    const text = await file.text();
+    let json;
+    try { json = JSON.parse(text); } catch { throw new Error('JSON 解析失败'); }
+    if (!Array.isArray(json)) throw new Error('文件格式错误：应为数组');
+    // 基础清洗与校验
+    const now = Date.now();
+    const cleaned = json.map((item, idx) => {
+      if (typeof item !== 'object' || !item) return null;
+      let title = typeof item.title === 'string' ? item.title.trim() : '';
+      let content = typeof item.content === 'string' ? item.content : '';
+      if (!content) return null; // 必须有内容
+      const createdAt = typeof item.createdAt === 'number' ? item.createdAt : now;
+      const updatedAt = typeof item.updatedAt === 'number' ? item.updatedAt : createdAt;
+      const id = typeof item.id === 'string' && item.id ? item.id : crypto.randomUUID();
+      return { id, title: title || '未命名', content, createdAt, updatedAt };
+    }).filter(Boolean);
+    if (!cleaned.length) throw new Error('没有可导入的有效信息块');
+    // 是否追加或替换
+    let mode = 'append';
+    if (allBlocks.length) {
+      const choice = confirm('点击“确定” = 追加导入\n点击“取消” = 替换现有全部');
+      mode = choice ? 'append' : 'replace';
+    }
+    let result;
+    if (mode === 'append') {
+      // 去重：按 content + title 判断，若重复则跳过
+      const existingKey = new Set(allBlocks.map(b => b.title + '\u0000' + b.content));
+      const appended = cleaned.filter(b => !existingKey.has(b.title + '\u0000' + b.content));
+      if (!appended.length) { alert('没有新的信息块需要追加'); e.target.value=''; return; }
+      result = allBlocks.concat(appended).slice(0, 2000); // 上限 2000 条
+    } else {
+      result = cleaned.slice(0, 2000);
+    }
+    await saveBlocks(result);
+    await refreshList();
+    alert(`导入成功，当前共 ${result.length} 条信息块`);
+  } catch (err) {
+    alert('导入失败：' + err.message);
+  } finally {
+    e.target.value = '';
+  }
+}
