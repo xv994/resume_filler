@@ -17,6 +17,7 @@ const importFileInput = document.getElementById('importFile');
 
 let editingId = null;
 let allBlocks = [];
+let dragState = { draggingId: null };
 
 function resetEditor() {
   editingId = null;
@@ -48,25 +49,96 @@ function renderFiltered() {
   } else {
     emptyTipEl.style.display = 'none';
   }
-  blocks.sort((a,b)=> b.updatedAt - a.updatedAt).forEach(b => {
+  blocks.sort((a,b)=> (a.order||0) - (b.order||0)).forEach(b => {
     const li = document.createElement('li');
     li.className = 'block-item';
     li.dataset.id = b.id;
+    li.draggable = true;
     li.innerHTML = `
       <div class="item-actions">
+        <button data-act="up" title="上移">↑</button>
+        <button data-act="down" title="下移">↓</button>
         <button data-act="edit">编辑</button>
         <button data-act="delete" class="danger">删</button>
       </div>
       <h3>${escapeHtml(b.title)}</h3>
       <pre>${escapeHtml(b.content)}</pre>
     `;
+    // Drag handlers
+    li.addEventListener('dragstart', e => {
+      dragState.draggingId = b.id;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', b.id);
+      li.classList.add('dragging');
+    });
+    li.addEventListener('dragend', () => {
+      dragState.draggingId = null;
+      document.querySelectorAll('.drag-over').forEach(n=> n.classList.remove('drag-over'));
+      document.querySelectorAll('.dragging').forEach(n=> n.classList.remove('dragging'));
+    });
+    li.addEventListener('dragover', e => {
+      if (!dragState.draggingId || dragState.draggingId === b.id) return;
+      e.preventDefault();
+      document.querySelectorAll('.drag-over').forEach(n=> n.classList.remove('drag-over'));
+      li.classList.add('drag-over');
+    });
+    li.addEventListener('drop', async e => {
+      e.preventDefault();
+      const fromId = dragState.draggingId;
+      const toId = b.id;
+      if (!fromId || fromId === toId) return;
+      await reorderByDrag(fromId, toId);
+    });
     li.addEventListener('click', (e) => {
       const act = e.target.getAttribute('data-act');
-      if (act === 'edit') { e.stopPropagation(); startEdit(b); return; }
-      if (act === 'delete') { e.stopPropagation(); if (confirm('确认删除该信息块?')) { removeBlock(b.id).then(refreshList); } return; }
+      if (!act) return;
+      e.stopPropagation();
+      if (act === 'edit') { startEdit(b); return; }
+      if (act === 'delete') { if (confirm('确认删除该信息块?')) { removeBlock(b.id).then(async ()=> { await ensureContiguousOrders(); await refreshList(); }); } return; }
+      if (act === 'up') { moveBlock(b.id, -1); return; }
+      if (act === 'down') { moveBlock(b.id, 1); return; }
     });
     blockListEl.appendChild(li);
   });
+}
+
+async function moveBlock(id, delta) {
+  // 基于 order 交换位置
+  const list = allBlocks.slice().sort((a,b)=> (a.order||0)-(b.order||0));
+  const idx = list.findIndex(b => b.id === id);
+  if (idx === -1) return;
+  const targetIdx = idx + delta;
+  if (targetIdx < 0 || targetIdx >= list.length) return; // 边界
+  // 交换 order
+  const a = list[idx];
+  const c = list[targetIdx];
+  const temp = a.order; a.order = c.order; c.order = temp;
+  // 写回原数组对象（保持引用一致）
+  const map = new Map(list.map(b => [b.id, b.order]));
+  allBlocks.forEach(b => { if (map.has(b.id)) b.order = map.get(b.id); });
+  await saveBlocks(allBlocks);
+  renderFiltered();
+}
+
+async function reorderByDrag(fromId, toId) {
+  const list = allBlocks.slice().sort((a,b)=> (a.order||0)-(b.order||0));
+  const fromIdx = list.findIndex(b => b.id === fromId);
+  const toIdx = list.findIndex(b => b.id === toId);
+  if (fromIdx === -1 || toIdx === -1) return;
+  const [moved] = list.splice(fromIdx, 1);
+  list.splice(toIdx, 0, moved);
+  list.forEach((b,i)=> { b.order = i + 1; });
+  const map = new Map(list.map(b => [b.id, b.order]));
+  allBlocks.forEach(b => { if (map.has(b.id)) b.order = map.get(b.id); });
+  await saveBlocks(allBlocks);
+  renderFiltered();
+}
+
+async function ensureContiguousOrders() {
+  const list = allBlocks.slice().sort((a,b)=> (a.order||0)-(b.order||0));
+  list.forEach((b,i)=> { b.order = i + 1; });
+  await saveBlocks(list);
+  allBlocks = list;
 }
 
 addBtn.addEventListener('click', () => { resetEditor(); showEditor(true); titleInput.focus(); });

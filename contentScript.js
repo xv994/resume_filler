@@ -121,8 +121,18 @@ function renderPanelList() {
   const listContainer = document.getElementById('__cv_panel_list');
   if (!listContainer) return; // 仍未创建成功则放弃
   let html = '';
-  // 显示全部信息块（按最近更新时间降序），已去除原先的 40 条限制
-  const display = blocksCache.slice().sort((a,b)=> b.updatedAt - a.updatedAt);
+  // 显示全部信息块；排序规则：
+  // 1. 若存在 order 字段 => 按 order 升序（与管理界面保持一致）
+  // 2. 否则回退按 createdAt 升序；再无则按 updatedAt 降序
+  const anyOrder = blocksCache.some(b => typeof b.order === 'number');
+  let display = blocksCache.slice();
+  if (anyOrder) {
+    display.sort((a,b)=> (a.order||0) - (b.order||0));
+  } else if (display.length && display.every(b => typeof b.createdAt === 'number')) {
+    display.sort((a,b)=> a.createdAt - b.createdAt);
+  } else {
+    display.sort((a,b)=> (b.updatedAt||0) - (a.updatedAt||0));
+  }
   if (!display.length) {
     html = '<div style="padding:4px 2px; color:#94a3b8;">暂无信息块</div>';
   } else {
@@ -205,13 +215,19 @@ async function quickAddBlock({ title, content }) {
   return new Promise((resolve, reject) => {
     chrome.storage.local.get(['cv_resume_blocks'], obj => {
       const list = Array.isArray(obj['cv_resume_blocks']) ? obj['cv_resume_blocks'] : [];
+      // 若尚未有 order 字段，先按 createdAt 升序补齐
+      if (list.length && list.every(b => typeof b.order === 'undefined')) {
+        list.slice().sort((a,b)=> (a.createdAt||0)-(b.createdAt||0)).forEach((b,i)=> { b.order = i + 1; });
+      }
       const now = Date.now();
+      const maxOrder = list.reduce((m,b)=> typeof b.order === 'number' && b.order > m ? b.order : m, 0);
       const block = {
         id: crypto.randomUUID(),
         title: title || '未命名',
         content: content || '',
         createdAt: now,
-        updatedAt: now
+        updatedAt: now,
+        order: maxOrder + 1
       };
       list.push(block);
       chrome.storage.local.set({ 'cv_resume_blocks': list }, () => {
@@ -253,7 +269,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local') {
     if (changes['cv_resume_feature_enabled']) {
       featureEnabled = !!changes['cv_resume_feature_enabled'].newValue;
-      if (!featureEnabled) hidePanel();
+      if (!featureEnabled) { hidePanel(); clearHighlight(); }
     }
     if (changes['cv_resume_blocks']) {
       refreshBlocksCache().then(renderPanelList);
@@ -303,9 +319,9 @@ window.addEventListener('click', async (e) => {
     return; // 直接忽略，保持当前面板位置
   }
   if (isFillable(target)) {
-    lastActiveElement = target;
-    applyHighlight(target);
     if (featureEnabled) {
+      lastActiveElement = target;
+      applyHighlight(target);
       // 先创建面板再加载数据，避免第一次没有容器
       createFloatPanel();
       await refreshBlocksCache();
@@ -322,6 +338,9 @@ window.addEventListener('click', async (e) => {
       if (x + panelWidth > viewportWidth - 8) x = viewportWidth - panelWidth - 8;
       if (y + panelHeight > viewportHeight - 8) y = viewportHeight - panelHeight - 8;
       showPanelAt(x, y);
+    } else {
+      // 功能关闭时不记录 lastActiveElement 不高亮
+      return;
     }
   } else {
     // 非可填充：如果点击不在面板内部则延迟隐藏

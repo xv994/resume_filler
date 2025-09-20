@@ -27,8 +27,8 @@ async function ensureFeatureFlagInitialized() {
 async function updateBadge() {
   const obj = await chrome.storage.local.get([FEATURE_FLAG_KEY]);
   const enabled = !!obj[FEATURE_FLAG_KEY];
-  chrome.action.setBadgeText({ text: enabled ? BADGE.TEXT_ON : '' });
-  chrome.action.setBadgeBackgroundColor({ color: enabled ? '#2563eb' : '#00000000' });
+  chrome.action.setBadgeText({ text: enabled ? BADGE.TEXT_ON : BADGE.TEXT_OFF });
+  chrome.action.setBadgeBackgroundColor({ color: enabled ? '#2563eb' : '#64748b' });
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {

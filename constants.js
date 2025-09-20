@@ -13,5 +13,6 @@ export const DEFAULTS = {
 };
 
 export const BADGE = {
-  TEXT_ON: 'ON'
+  TEXT_ON: 'ON',
+  TEXT_OFF: 'OFF'
 };
