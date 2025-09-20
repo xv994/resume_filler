@@ -18,6 +18,7 @@ const importFileInput = document.getElementById('importFile');
 let editingId = null;
 let allBlocks = [];
 let dragState = { draggingId: null };
+let insertingAfterId = null; // 用于“在某一项后插入”行内新增状态
 
 function resetEditor() {
   editingId = null;
@@ -28,11 +29,14 @@ function resetEditor() {
 function showEditor(show) { editorSection.classList.toggle('hidden', !show); }
 function escapeHtml(str='') { return str.replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[s])); }
 function startEdit(block) {
+  // 改为行内编辑：不再使用顶部 editorSection（保留其用于新增）
   editingId = block.id;
-  titleInput.value = block.title;
-  contentInput.value = block.content;
-  editorTitle.textContent = '编辑信息块';
-  showEditor(true);
+  insertingAfterId = null; // 互斥
+  // 重新渲染列表，目标行会呈现编辑 UI
+  renderFiltered();
+  // 滚动到该项位置，增强可见性
+  const targetLi = blockListEl.querySelector(`li[data-id="${block.id}"]`);
+  if (targetLi) targetLi.scrollIntoView({ block: 'center', behavior: 'smooth' });
 }
 
 async function refreshList() {
@@ -54,16 +58,32 @@ function renderFiltered() {
     li.className = 'block-item';
     li.dataset.id = b.id;
     li.draggable = true;
-    li.innerHTML = `
-      <div class="item-actions">
-        <button data-act="up" title="上移">↑</button>
-        <button data-act="down" title="下移">↓</button>
-        <button data-act="edit">编辑</button>
-        <button data-act="delete" class="danger">删</button>
-      </div>
-      <h3>${escapeHtml(b.title)}</h3>
-      <pre>${escapeHtml(b.content)}</pre>
-    `;
+    if (editingId === b.id) {
+      li.innerHTML = `
+        <div class="item-actions">
+          <button data-act="save-inline" class="primary" title="保存">保存</button>
+          <button data-act="cancel-inline" title="取消">取消</button>
+        </div>
+        <div style="margin-bottom:4px;">
+          <input data-ref="title" value="${escapeHtml(b.title)}" placeholder="标题" style="width:100%; box-sizing:border-box; padding:6px 8px; font-size:13px; border:1px solid #cbd5e1; border-radius:4px;" />
+        </div>
+        <div>
+          <textarea data-ref="content" rows="6" style="width:100%; box-sizing:border-box; padding:8px 10px; font-size:13px; border:1px solid #cbd5e1; border-radius:4px; resize:vertical;">${escapeHtml(b.content)}</textarea>
+        </div>
+      `;
+    } else {
+      li.innerHTML = `
+        <div class="item-actions">
+          <button data-act="up" title="上移">↑</button>
+          <button data-act="down" title="下移">↓</button>
+          <button data-act="edit">编辑</button>
+          <button data-act="insert-after" title="在此后插入新信息块">下方新增</button>
+          <button data-act="delete" class="danger">删除</button>
+        </div>
+        <h3>${escapeHtml(b.title)}</h3>
+        <pre>${escapeHtml(b.content)}</pre>
+      `;
+    }
     // Drag handlers
     li.addEventListener('dragstart', e => {
       dragState.draggingId = b.id;
@@ -97,9 +117,82 @@ function renderFiltered() {
       if (act === 'delete') { if (confirm('确认删除该信息块?')) { removeBlock(b.id).then(async ()=> { await ensureContiguousOrders(); await refreshList(); }); } return; }
       if (act === 'up') { moveBlock(b.id, -1); return; }
       if (act === 'down') { moveBlock(b.id, 1); return; }
+      if (act === 'cancel-inline') { editingId = null; renderFiltered(); return; }
+      if (act === 'save-inline') {
+        const titleEl = li.querySelector('input[data-ref="title"]');
+        const contentEl = li.querySelector('textarea[data-ref="content"]');
+        const newTitle = titleEl.value.trim();
+        const newContent = contentEl.value;
+        if (!newContent) { contentEl.focus(); return; }
+        updateBlock(b.id, { title: newTitle, content: newContent }).then(()=> {
+          editingId = null;
+          refreshList();
+        });
+        return;
+      }
+      if (act === 'insert-after') {
+        // 进入在该项后插入模式
+        insertingAfterId = b.id;
+        editingId = null; // 互斥
+        renderFiltered();
+        return;
+      }
     });
     blockListEl.appendChild(li);
+    if (editingId === b.id) {
+      const contentEl = li.querySelector('textarea[data-ref="content"]');
+      if (contentEl) contentEl.focus();
+    }
+
+    // 如果当前项是我们要在其后插入的位置，则渲染一个行内新增编辑块
+    if (insertingAfterId === b.id) {
+      const insertLi = document.createElement('li');
+      insertLi.className = 'block-item inline-new';
+      insertLi.innerHTML = `
+        <div style="margin-bottom:4px; font-weight:bold; color:#0f172a;">在此后新增信息块</div>
+        <div class="item-actions">
+          <button data-act="save-insert-after" class="primary" title="保存新增">保存</button>
+          <button data-act="cancel-insert-after" title="取消">取消</button>
+        </div>
+        <div style="margin-bottom:4px;">
+          <input data-ref="new-title" placeholder="标题 (可选)" style="width:100%; box-sizing:border-box; padding:6px 8px; font-size:13px; border:1px solid #cbd5e1; border-radius:4px;" />
+        </div>
+        <div>
+          <textarea data-ref="new-content" rows="5" placeholder="内容 (必填)" style="width:100%; box-sizing:border-box; padding:8px 10px; font-size:13px; border:1px solid #cbd5e1; border-radius:4px; resize:vertical;"></textarea>
+        </div>
+      `;
+      blockListEl.appendChild(insertLi);
+      const newContentEl = insertLi.querySelector('textarea[data-ref="new-content"]');
+      if (newContentEl) newContentEl.focus();
+    }
   });
+}
+
+async function addBlockAfter(targetId, { title, content }) {
+  // 读取当前列表，计算order
+  const list = allBlocks.slice().sort((a,b)=> (a.order||0)-(b.order||0));
+  const idx = list.findIndex(b => b.id === targetId);
+  if (idx === -1) {
+    // fallback: 普通新增
+    await addBlock({ title, content });
+    return;
+  }
+  const targetOrder = list[idx].order || (idx + 1);
+  // 将后续项 order +1
+  for (let i = 0; i < list.length; i++) {
+    if ((list[i].order||0) > targetOrder) {
+      list[i].order = (list[i].order||0) + 1;
+    }
+  }
+  // 插入新项：order = targetOrder + 1
+  const id = crypto.randomUUID();
+  const now = Date.now();
+  const newBlock = { id, title: title?.trim() || '未命名', content: content || '', createdAt: now, updatedAt: now, order: targetOrder + 1 };
+  list.push(newBlock);
+  // 归一排序（避免重复 order）
+  list.sort((a,b)=> (a.order||0)-(b.order||0)).forEach((b,i)=> { b.order = i + 1; });
+  await saveBlocks(list);
+  allBlocks = list;
 }
 
 async function moveBlock(id, delta) {
@@ -141,7 +234,7 @@ async function ensureContiguousOrders() {
   allBlocks = list;
 }
 
-addBtn.addEventListener('click', () => { resetEditor(); showEditor(true); titleInput.focus(); });
+addBtn.addEventListener('click', () => { resetEditor(); insertingAfterId = null; showEditor(true); titleInput.focus(); });
 cancelEditBtn.addEventListener('click', () => { showEditor(false); });
 searchInput.addEventListener('input', () => renderFiltered());
 backBtn.addEventListener('click', () => { chrome.tabs.create({ url: 'chrome://extensions/' }); });
@@ -164,6 +257,30 @@ saveBlockBtn.addEventListener('click', async () => {
 });
 
 refreshList();
+
+// 处理行内“在后插入”保存/取消（因为插入区是新建的 li，与原有项分离，采用事件委托到 blockListEl）
+blockListEl.addEventListener('click', async (e) => {
+  const act = e.target.getAttribute('data-act');
+  if (!act) return;
+  if (act === 'cancel-insert-after') {
+    insertingAfterId = null;
+    renderFiltered();
+    return;
+  }
+  if (act === 'save-insert-after') {
+    const insertLi = e.target.closest('li.inline-new');
+    if (!insertLi) return;
+    const titleEl = insertLi.querySelector('input[data-ref="new-title"]');
+    const contentEl = insertLi.querySelector('textarea[data-ref="new-content"]');
+    const title = titleEl.value.trim();
+    const content = contentEl.value;
+    if (!content) { contentEl.focus(); return; }
+    const targetId = insertingAfterId;
+    await addBlockAfter(targetId, { title, content });
+    insertingAfterId = null;
+    await refreshList();
+  }
+});
 
 // ===== 导出 =====
 function exportBlocks() {

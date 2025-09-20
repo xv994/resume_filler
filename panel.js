@@ -38,7 +38,7 @@ async function refreshList() {
     li.innerHTML = `
       <div class="item-actions">
         <button data-act="edit">编辑</button>
-        <button data-act="delete" class="danger">删</button>
+        <button data-act="delete" class="danger">删除</button>
       </div>
       <h3>${escapeHtml(b.title)}</h3>
       <pre>${escapeHtml(b.content)}</pre>
