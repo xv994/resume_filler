@@ -316,6 +316,40 @@ exportBtn?.addEventListener('click', () => {
 
 // ===== 导入 =====
 importBtn?.addEventListener('click', () => { importFileInput.click(); });
+
+// ===== 自定义导入模式选择模态 =====
+function chooseImportMode(existingCount, incomingCount) {
+  // 若没有现有数据，直接返回 'replace'（等价于首次导入）
+  if (!existingCount) return Promise.resolve('replace');
+  return new Promise(resolve => {
+    const mask = document.getElementById('importModeMask');
+    const modal = document.getElementById('importModeModal');
+    const summary = document.getElementById('importModeSummary');
+    if (!mask || !modal || !summary) { return resolve(confirm('使用追加导入? 取消=替换') ? 'append' : 'replace'); }
+    summary.textContent = `当前已有 ${existingCount} 条，文件可导入 ${incomingCount} 条有效信息块。`;
+    mask.style.display = 'flex';
+    // 焦点管理
+    const appendBtn = modal.querySelector('[data-im-act="append"]');
+    const replaceBtn = modal.querySelector('[data-im-act="replace"]');
+    const cancelBtn = modal.querySelector('[data-im-act="cancel"]');
+    (appendBtn||replaceBtn||cancelBtn)?.focus();
+
+    const cleanup = (result) => {
+      mask.style.display = 'none';
+      resolve(result);
+    };
+    mask.addEventListener('click', (ev) => { if (ev.target === mask) cleanup(null); }, { once: true });
+    modal.addEventListener('click', (ev) => {
+      const act = ev.target.getAttribute('data-im-act');
+      if (!act) return;
+      if (act === 'append') return cleanup('append');
+      if (act === 'replace') return cleanup('replace');
+      if (act === 'cancel' || act === 'close') return cleanup(null);
+    });
+    const keyHandler = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); cleanup(null); } };
+    document.addEventListener('keydown', keyHandler, { once: true });
+  });
+}
 importFileInput?.addEventListener('change', handleImportFile);
 
 async function handleImportFile(e) {
@@ -344,12 +378,9 @@ async function handleImportFile(e) {
       return { id, title: title || '未命名', content, createdAt, updatedAt };
     }).filter(Boolean);
     if (!cleaned.length) throw new Error('没有可导入的有效信息块');
-    // 是否追加或替换
-    let mode = 'append';
-    if (allBlocks.length) {
-      const choice = confirm('点击“确定” = 追加导入\n点击“取消” = 替换现有全部');
-      mode = choice ? 'append' : 'replace';
-    }
+    // 选择导入模式（自定义模态）
+    const mode = await chooseImportMode(allBlocks.length, cleaned.length);
+    if (!mode) { e.target.value=''; return; } // 用户取消
     // ========== 顺序(order) 处理策略 ========== 
     // 兼容老文件：老版本可能没有 order 字段；同时也可能出现非连续或重复 order。
     // 目标：

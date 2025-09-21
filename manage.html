@@ -15,6 +15,24 @@ header h1 { margin:0 0 10px; font-size:20px; }
 </style>
 </head>
 <body>
+  <!-- 导入方式选择模态框 -->
+  <div id="importModeMask" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.45); z-index:1000; align-items:flex-start; justify-content:center; padding:60px 16px; overflow:auto;">
+    <div id="importModeModal" style="background:#fff; width:100%; max-width:520px; box-shadow:0 8px 24px -4px rgba(15,23,42,0.3); border-radius:10px; padding:22px 26px; font-size:14px; line-height:1.5; position:relative;">
+      <h2 style="margin:0 0 12px; font-size:18px;">选择导入方式</h2>
+      <div id="importModeSummary" style="background:#f1f5f9; padding:10px 12px; border-radius:6px; margin-bottom:14px; font-size:13px; color:#334155;"></div>
+      <ol style="margin:0 0 14px 18px; padding:0; font-size:13px; color:#475569;">
+        <li><strong>追加导入</strong>：仅加入新内容，重复(标题+内容)跳过，保留现有顺序在前。</li>
+        <li><strong>替换全部</strong>：清空当前数据后导入文件全部有效信息块。</li>
+      </ol>
+      <div style="font-size:12px; color:#64748b; margin-bottom:16px;">去重规则：标题 + 内容 精确匹配；顺序会自动整理为连续数字。</div>
+      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
+        <button data-im-act="cancel" style="padding:6px 14px;">取消</button>
+        <button data-im-act="replace" class="danger" style="padding:6px 16px; background:#dc2626; color:#fff; border:none; border-radius:4px;">替换全部导入</button>
+        <button data-im-act="append" class="primary" style="padding:6px 16px; background:#0d9488; color:#fff; border:none; border-radius:4px;">追加导入（跳过重复）</button>
+      </div>
+      <button data-im-act="close" aria-label="关闭" title="关闭" style="position:absolute; right:10px; top:10px; background:transparent; border:none; font-size:18px; line-height:1; cursor:pointer; color:#64748b;">×</button>
+    </div>
+  </div>
   <div id="container">
     <header class="top-bar">
       <h1>信息块管理</h1>
