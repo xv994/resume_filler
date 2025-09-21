@@ -114,7 +114,17 @@ function renderFiltered() {
       if (!act) return;
       e.stopPropagation();
       if (act === 'edit') { startEdit(b); return; }
-      if (act === 'delete') { if (confirm('确认删除该信息块?')) { removeBlock(b.id).then(async ()=> { await ensureContiguousOrders(); await refreshList(); }); } return; }
+      if (act === 'delete') {
+        if (confirm('确认删除该信息块?')) {
+          removeBlock(b.id).then(async () => {
+            // 重新获取最新列表后再归一 order，避免使用旧的 allBlocks 复写已删除结果
+            allBlocks = await listBlocks();
+            await ensureContiguousOrders();
+            await refreshList();
+          });
+        }
+        return;
+      }
       if (act === 'up') { moveBlock(b.id, -1); return; }
       if (act === 'down') { moveBlock(b.id, 1); return; }
       if (act === 'cancel-inline') { editingId = null; renderFiltered(); return; }
@@ -228,7 +238,9 @@ async function reorderByDrag(fromId, toId) {
 }
 
 async function ensureContiguousOrders() {
-  const list = allBlocks.slice().sort((a,b)=> (a.order||0)-(b.order||0));
+  // 始终从存储读取最新数据，避免并发/状态不同步导致删除后被旧数据回写
+  let list = await listBlocks();
+  list = list.slice().sort((a,b)=> (a.order||0)-(b.order||0));
   list.forEach((b,i)=> { b.order = i + 1; });
   await saveBlocks(list);
   allBlocks = list;
@@ -338,19 +350,45 @@ async function handleImportFile(e) {
       const choice = confirm('点击“确定” = 追加导入\n点击“取消” = 替换现有全部');
       mode = choice ? 'append' : 'replace';
     }
+    // ========== 顺序(order) 处理策略 ========== 
+    // 兼容老文件：老版本可能没有 order 字段；同时也可能出现非连续或重复 order。
+    // 目标：
+    // 1. 替换模式：完全重建连续 order，从 1 开始；保持文件中原先的相对出现顺序（给用户可预期性）。
+    // 2. 追加模式：保留现有顺序（先对现有数据归一），新追加项接在末尾，保持用户“追加到后面”的直觉。
+    // 3. 去重后若没有新增则直接返回。
+    // 4. 最终持久化前再次做一次全量连续化，清除重复/空洞。
+
     let result;
     if (mode === 'append') {
-      // 去重：按 content + title 判断，若重复则跳过
-      const existingKey = new Set(allBlocks.map(b => b.title + '\u0000' + b.content));
+      // 先对当前列表的 order 进行一次归一，避免存在空洞或缺失影响后续基准。
+      let normalizedExisting = allBlocks.slice().sort((a,b)=> (a.order||0)-(b.order||0));
+      normalizedExisting.forEach((b,i)=> { b.order = i + 1; });
+
+      const existingKey = new Set(normalizedExisting.map(b => b.title + '\u0000' + b.content));
       const appended = cleaned.filter(b => !existingKey.has(b.title + '\u0000' + b.content));
       if (!appended.length) { alert('没有新的信息块需要追加'); e.target.value=''; return; }
-      result = allBlocks.concat(appended).slice(0, 2000); // 上限 2000 条
+
+      // 为新追加的项目分配顺序：从当前最大 order 之后开始。
+      let startOrder = normalizedExisting.length;
+      appended.forEach((b, idx) => {
+        // 若导入文件自带一个合理数值 order（>0），此处仍忽略，统一重新编排，保证连续性与简单心智模型。
+        b.order = startOrder + idx + 1;
+      });
+      result = normalizedExisting.concat(appended).slice(0, 2000);
     } else {
-      result = cleaned.slice(0, 2000);
+      // 替换：直接按文件出现顺序重排 order
+      const sliced = cleaned.slice(0, 2000);
+      sliced.forEach((b,i)=> { b.order = i + 1; });
+      result = sliced;
     }
+
+    // 最终再做一次连续归一（理论上已连续，这里是保险 & 防止极端情况）
+    result = result.slice().sort((a,b)=> (a.order||0)-(b.order||0));
+    result.forEach((b,i)=> { b.order = i + 1; });
+
     await saveBlocks(result);
     await refreshList();
-    alert(`导入成功，当前共 ${result.length} 条信息块`);
+    alert(`导入成功，当前共 ${result.length} 条信息块（顺序已整理）`);
   } catch (err) {
     alert('导入失败：' + err.message);
   } finally {
