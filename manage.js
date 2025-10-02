@@ -77,6 +77,7 @@ function renderFiltered() {
           <button data-act="up" title="上移">↑</button>
           <button data-act="down" title="下移">↓</button>
           <button data-act="edit">编辑</button>
+          <button data-act="copy" title="复制该信息块内容到剪贴板">复制</button>
           <button data-act="insert-after" title="在此后插入新信息块">下方新增</button>
           <button data-act="delete" class="danger">删除</button>
         </div>
@@ -114,6 +115,19 @@ function renderFiltered() {
       if (!act) return;
       e.stopPropagation();
       if (act === 'edit') { startEdit(b); return; }
+      if (act === 'copy') {
+        const btn = e.target;
+        copyToClipboard(b.content).then(() => {
+          const prev = btn.textContent;
+          btn.textContent = '已复制';
+          btn.disabled = true;
+          setTimeout(() => { btn.textContent = prev; btn.disabled = false; }, 1200);
+        }).catch(err => {
+          console.error('复制失败', err);
+          alert('复制失败，请重试');
+        });
+        return;
+      }
       if (act === 'delete') {
         if (confirm('确认删除该信息块?')) {
           removeBlock(b.id).then(async () => {
@@ -244,6 +258,23 @@ async function ensureContiguousOrders() {
   list.forEach((b,i)=> { b.order = i + 1; });
   await saveBlocks(list);
   allBlocks = list;
+}
+
+async function copyToClipboard(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  // 兼容性回退：使用隐藏 textarea + execCommand
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); }
+  finally { document.body.removeChild(ta); }
 }
 
 addBtn.addEventListener('click', () => { resetEditor(); insertingAfterId = null; showEditor(true); titleInput.focus(); });

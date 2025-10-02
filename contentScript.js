@@ -8,10 +8,17 @@ let lastActiveElement = null;
 const HIGHLIGHT_CLASS = '__cv_resume_highlight_target';
 const FLOAT_PANEL_ID = '__cv_resume_float_panel';
 const FEATURE_FLAG_KEY = 'cv_resume_feature_enabled';
+const PANEL_PINNED_KEY = 'cv_resume_panel_pinned';
+const PANEL_POS_KEY = 'cv_resume_panel_pos'; // { x:number, y:number }
 let featureEnabled = false;
 let blocksCache = [];
 let hideTimer = null;
 let hideDelay = 800; // 从设置读取的延迟，用于鼠标离开面板后以及初次展示的自动关闭
+let isPinned = false;
+let pinHideMode = 'close-only'; // 'close-only' | 'never'
+let savedPos = null; // {x,y} | null
+const dragState = { active: false, startX: 0, startY: 0, panelStartLeft: 0, panelStartTop: 0 };
+const resizeState = { active: false, startX: 0, startY: 0, startW: 0, startH: 0 };
 
 function createFloatPanel() {
   let panel = document.getElementById(FLOAT_PANEL_ID);
@@ -20,42 +27,70 @@ function createFloatPanel() {
   panel.id = FLOAT_PANEL_ID;
   panel.style.position = 'fixed';
   panel.style.zIndex = '2147483647';
-  panel.style.minWidth = '220px';
-  panel.style.maxWidth = '360px';
-  panel.style.maxHeight = '300px';
-  panel.style.overflow = 'auto';
+  // 默认尺寸，可通过右下角拖拽自由调整并持久化
+  panel.style.width = '300px';
+  panel.style.height = '240px';
+  // 外层不滚动，内部内容区滚动，确保标题栏/底部固定
+  panel.style.overflow = 'hidden';
   panel.style.background = '#ffffff';
   panel.style.border = '1px solid #e2e8f0';
   panel.style.borderRadius = '8px';
-  panel.style.boxShadow = '0 4px 16px rgba(0,0,0,.18)';
+  panel.style.boxShadow = '0 6px 20px rgba(2, 6, 23, 0.20), 0 2px 6px rgba(2, 6, 23, 0.12)';
   panel.style.fontFamily = 'system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif';
   panel.style.fontSize = '12px';
   panel.style.padding = '6px 6px 8px';
   panel.style.display = 'none';
   panel.style.lineHeight = '1.35';
+  panel.style.display = 'flex';
+  panel.style.flexDirection = 'column';
+  // 初始动效样式
+  panel.style.opacity = '0';
+  panel.style.transform = 'translateY(6px)';
+  panel.style.transition = 'opacity .15s ease, transform .18s ease';
+  injectPanelThemeStylesOnce();
   panel.innerHTML = `
-    <div style="font-size:11px; color:#64748b; margin-bottom:4px; display:flex; justify-content:space-between; align-items:center; gap:8px;">
-      <span>选择信息块填充</span>
-      <button id="__cv_toggle_add" style="padding:2px 6px; font-size:11px; cursor:pointer;">新增</button>
-    </div>
-    <div id="__cv_quick_add" style="display:none; border:1px solid #e2e8f0; border-radius:6px; padding:6px; background:#f8fafc; margin-bottom:6px;">
-      <input id="__cv_add_title" placeholder="标题(可空)" style="width:100%; box-sizing:border-box; padding:4px 6px; font-size:12px; margin-bottom:4px; border:1px solid #cbd5e1; border-radius:4px;" />
-      <textarea id="__cv_add_content" rows="3" placeholder="内容" style="width:100%; box-sizing:border-box; padding:4px 6px; font-size:12px; border:1px solid #cbd5e1; border-radius:4px; resize:vertical;"></textarea>
-      <div style="display:flex; justify-content:space-between; margin-top:4px;">
-        <span id="__cv_add_status" style="font-size:11px; color:#64748b; display:none;">已保存</span>
-        <div style="text-align:right; display:flex; gap:4px;">
-          <button id="__cv_add_cancel" style="padding:2px 6px; font-size:11px; cursor:pointer;">取消</button>
-          <button id="__cv_add_save" style="padding:2px 8px; font-size:11px; cursor:pointer; background:#2563eb; color:#fff; border:1px solid #1d4ed8; border-radius:4px;">保存</button>
-        </div>
+    <div id="__cv_header" style="font-size:11px; color:#475569; margin-bottom:4px; display:flex; justify-content:space-between; align-items:center; gap:8px; cursor:move; user-select:none; padding-bottom:4px; border-bottom:1px solid #e2e8f0;">
+      <span style="pointer-events:none; font-weight:600; color:#334155;">选择信息块填充</span>
+      <div style="display:flex; gap:6px; align-items:center; cursor:default; user-select:auto;">
+        <button id="__cv_pin_btn" style="padding:2px 8px; font-size:11px; cursor:pointer;">固定</button>
+        <button id="__cv_toggle_add" style="padding:2px 8px; font-size:11px; cursor:pointer;">新增</button>
       </div>
     </div>
-    <div id="__cv_panel_list"></div>
-    <div style="margin-top:4px; text-align:right;">
-      <button id="__cv_close_btn" style="padding:2px 6px; font-size:11px; cursor:pointer;">关闭</button>
+    <div id="__cv_body" style="flex:1; min-height:0; min-width:0; overflow:auto; padding-right:2px;">
+      <div id="__cv_quick_add" style="display:none; border:1px solid #e2e8f0; border-radius:6px; padding:6px; background:#f8fafc; margin-bottom:6px;">
+        <input id="__cv_add_title" placeholder="标题(可空)" style="width:100%; box-sizing:border-box; padding:4px 6px; font-size:12px; margin-bottom:4px; border:1px solid #cbd5e1; border-radius:4px;" />
+        <textarea id="__cv_add_content" rows="3" placeholder="内容" style="width:100%; box-sizing:border-box; padding:4px 6px; font-size:12px; border:1px solid #cbd5e1; border-radius:4px; resize:vertical;"></textarea>
+        <div style="display:flex; justify-content:space-between; margin-top:4px;">
+          <span id="__cv_add_status" style="font-size:11px; color:#64748b; display:none;">已保存</span>
+          <div style="text-align:right; display:flex; gap:4px;">
+            <button id="__cv_add_cancel" style="padding:2px 6px; font-size:11px; cursor:pointer;">取消</button>
+            <button id="__cv_add_save" style="padding:2px 8px; font-size:11px; cursor:pointer; background:#2563eb; color:#fff; border:1px solid #1d4ed8; border-radius:4px;">保存</button>
+          </div>
+        </div>
+      </div>
+      <div id="__cv_panel_list"></div>
+    </div>
+    <div id="__cv_footer" style="margin-top:6px; padding-top:6px; padding-right:18px; text-align:right; border-top:1px solid #e2e8f0; background:#fff;">
+      <button id="__cv_close_btn" style="padding:4px 10px; font-size:12px; cursor:pointer;">关闭</button>
     </div>`;
   document.documentElement.appendChild(panel);
+  const footerEl = panel.querySelector('#__cv_footer');
+  if (footerEl) {
+    footerEl.style.position = 'relative';
+  }
+  // 统一按钮风格
+  try {
+    const pinBtn0 = panel.querySelector('#__cv_pin_btn');
+    const addBtn0 = panel.querySelector('#__cv_toggle_add');
+    const closeBtn0 = panel.querySelector('#__cv_close_btn');
+    const saveBtn0 = panel.querySelector('#__cv_add_save');
+    const cancelBtn0 = panel.querySelector('#__cv_add_cancel');
+    [pinBtn0, addBtn0, closeBtn0].forEach(b => b && b.classList.add('__cv_btn','__cv_btn-ghost'));
+    saveBtn0 && saveBtn0.classList.add('__cv_btn','__cv_btn-primary');
+    cancelBtn0 && cancelBtn0.classList.add('__cv_btn','__cv_btn-ghost');
+  } catch {}
   panel.addEventListener('mouseenter', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } });
-  panel.addEventListener('mouseleave', scheduleHidePanel);
+  panel.addEventListener('mouseleave', () => { if (!isPinned) scheduleHidePanel(); });
   panel.querySelector('#__cv_close_btn').addEventListener('click', () => hidePanel());
   // 用户在面板内部点击（选择 / 编辑 / 保存）视为“活跃”，清除当前隐藏计时，延长停留
   panel.addEventListener('click', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } });
@@ -63,6 +98,110 @@ function createFloatPanel() {
   panel.addEventListener('focusin', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } }, true);
   panel.addEventListener('keydown', () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } }, true);
   initQuickAdd(panel);
+
+  // 绑定固定按钮与拖拽
+  const pinBtn = panel.querySelector('#__cv_pin_btn');
+  const header = panel.querySelector('#__cv_header');
+  if (pinBtn) {
+    pinBtn.addEventListener('click', async (e) => {
+      isPinned = !isPinned;
+      updatePinBtnText(pinBtn);
+      await savePinnedState();
+      if (isPinned) {
+        // 固定后不再自动隐藏
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      } else {
+        // 取消固定：恢复自动隐藏计时（轻延迟）
+        scheduleHidePanel(false);
+      }
+    });
+    // 初始化按钮文本
+    updatePinBtnText(pinBtn);
+  }
+  if (header) {
+    header.addEventListener('mousedown', (ev) => {
+      // 点击到按钮不触发拖拽
+      if (ev.target.closest('button')) return;
+      const rect = panel.getBoundingClientRect();
+      dragState.active = true;
+      dragState.startX = ev.clientX;
+      dragState.startY = ev.clientY;
+      dragState.panelStartLeft = rect.left;
+      dragState.panelStartTop = rect.top;
+      ev.preventDefault();
+      // 拖动期间不自动隐藏
+      if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+      const onMove = (e2) => {
+        if (!dragState.active) return;
+        const dx = e2.clientX - dragState.startX;
+        const dy = e2.clientY - dragState.startY;
+        setPanelPosition(dragState.panelStartLeft + dx, dragState.panelStartTop + dy, true);
+      };
+      const onUp = async () => {
+        dragState.active = false;
+        document.removeEventListener('mousemove', onMove, true);
+        document.removeEventListener('mouseup', onUp, true);
+        // 保存位置
+        await savePanelPosFromStyle();
+      };
+      document.addEventListener('mousemove', onMove, true);
+      document.addEventListener('mouseup', onUp, true);
+    });
+  }
+  // 右下角拖拽调整尺寸（使用额外的 resize handle）
+  const handle = document.createElement('div');
+  handle.id = '__cv_resize_handle';
+  handle.style.position = 'absolute';
+  handle.style.right = '2px';
+  handle.style.bottom = '2px';
+  handle.style.width = '14px';
+  handle.style.height = '14px';
+  handle.style.cursor = 'nwse-resize';
+  handle.style.background = 'linear-gradient(135deg, transparent 50%, #94a3b8 50%), linear-gradient(45deg, transparent 50%, #cbd5e1 50%)';
+  handle.style.backgroundSize = '100% 100%';
+  handle.style.opacity = '0.6';
+  handle.title = '拖拽调整大小';
+  panel.style.position = 'fixed';
+  panel.style.resize = 'none';
+  panel.style.boxSizing = 'border-box';
+  if (footerEl) {
+    handle.style.bottom = '2px';
+    handle.style.right = '2px';
+    footerEl.appendChild(handle);
+  } else {
+    panel.appendChild(handle);
+  }
+
+  handle.addEventListener('mousedown', (ev) => {
+    ev.stopPropagation();
+    const rect = panel.getBoundingClientRect();
+    resizeState.active = true;
+    resizeState.startX = ev.clientX;
+    resizeState.startY = ev.clientY;
+    resizeState.startW = rect.width;
+    resizeState.startH = rect.height;
+    document.addEventListener('mousemove', onResizeMove, true);
+    document.addEventListener('mouseup', onResizeUp, true);
+  });
+
+  function onResizeMove(e2) {
+    if (!resizeState.active) return;
+    const dx = e2.clientX - resizeState.startX;
+    const dy = e2.clientY - resizeState.startY;
+  const minW = 120, maxW = Math.max(120, window.innerWidth - 8);
+  const minH = 80,  maxH = Math.max(80, window.innerHeight - 8);
+    const newW = Math.max(minW, Math.min(resizeState.startW + dx, maxW));
+    const newH = Math.max(minH, Math.min(resizeState.startH + dy, maxH));
+    panel.style.width = newW + 'px';
+    panel.style.height = newH + 'px';
+  }
+  async function onResizeUp() {
+    if (!resizeState.active) return;
+    resizeState.active = false;
+    document.removeEventListener('mousemove', onResizeMove, true);
+    document.removeEventListener('mouseup', onResizeUp, true);
+    await savePanelSizeFromStyle();
+  }
   return panel;
 }
 
@@ -70,6 +209,13 @@ function createFloatPanel() {
 // immediateOk: 在 hideDelay === 0 时是否允许立即隐藏；初次显示时我们不希望立刻隐藏
 function scheduleHidePanel(immediateOk = true) {
   if (hideTimer) clearTimeout(hideTimer);
+  if (isPinned) {
+    // 固定时：根据 pinHideMode 决定是否永不隐藏
+    if (pinHideMode === 'never') return;
+    // close-only: 仍允许按计时关闭，但频率很低；此处沿用原逻辑但通常不会触发，因固定状态下多数交互在面板内
+    // 可选：直接 return 表示仅通过“关闭”按钮隐藏
+    return; // 选择严格执行“仅通过关闭按钮隐藏”
+  }
   if (hideDelay === 0) {
     if (immediateOk) hidePanel();
     return;
@@ -86,19 +232,32 @@ function loadHideDelay() {
 
 function hidePanel() {
   const panel = document.getElementById(FLOAT_PANEL_ID);
-  if (panel) panel.style.display = 'none';
+  if (!panel) return;
+  if (panel.style.display === 'none') return;
+  panel.style.opacity = '0';
+  panel.style.transform = 'translateY(6px)';
+  setTimeout(() => { if (panel) panel.style.display = 'none'; }, 180);
 }
 
 function showPanelAt(x, y) {
   const panel = createFloatPanel();
-  panel.style.left = x + 'px';
-  panel.style.top = y + 'px';
-  panel.style.display = 'block';
+  // 若处于固定且存在保存位置，优先使用保存位置
+  if (isPinned && savedPos && typeof savedPos.x === 'number' && typeof savedPos.y === 'number') {
+    setPanelPosition(savedPos.x, savedPos.y, true);
+  } else {
+    setPanelPosition(x, y, true);
+  }
+  panel.style.display = 'flex';
+  // 进入动效
+  requestAnimationFrame(() => {
+    panel.style.opacity = '1';
+    panel.style.transform = 'translateY(0)';
+  });
   if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
   // 修复：之前只有当鼠标先进入再离开面板才会触发自动关闭；
   // 现在在初次展示后就开始计时（不打断用户快速移动到面板的机会）。
   // 若用户进入面板，mouseenter 会清除计时。
-  scheduleHidePanel(false); // false => hideDelay=0 时不立刻关闭
+  if (!isPinned) scheduleHidePanel(false); // 固定时不自动隐藏
 }
 
 async function loadBlocks() {
@@ -134,20 +293,22 @@ function renderPanelList() {
     display.sort((a,b)=> (b.updatedAt||0) - (a.updatedAt||0));
   }
   if (!display.length) {
-    html = '<div style="padding:4px 2px; color:#94a3b8;">暂无信息块</div>';
+    html = '<div style="padding:6px 4px; color:#94a3b8;">暂无信息块</div>';
   } else {
-    html = display.map(b => `<div data-id="${b.id}" style="padding:4px 6px; border-radius:4px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border:1px solid transparent; margin-bottom:4px; background:#f8fafc;">${escapeHtml(b.title)}</div>`).join('');
+    html = display.map(b => `<div data-id="${b.id}" style="padding:6px 8px; border-radius:6px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border:1px solid transparent; background:#f8fafc;">${escapeHtml(b.title)}</div>`).join('');
   }
   listContainer.innerHTML = html;
   listContainer.querySelectorAll('div[data-id]').forEach(div => {
-    div.addEventListener('mouseenter', () => { div.style.background = '#eef2ff'; div.style.borderColor = '#c7d2fe'; });
-    div.addEventListener('mouseleave', () => { div.style.background = '#f8fafc'; div.style.borderColor = 'transparent'; });
+  div.addEventListener('mouseenter', () => { div.style.background = '#eef2ff'; div.style.borderColor = '#c7d2fe'; });
+  div.addEventListener('mouseleave', () => { div.style.background = '#f8fafc'; div.style.borderColor = 'transparent'; });
+  div.addEventListener('mousedown', () => { div.style.boxShadow = 'inset 0 1px 2px rgba(2,6,23,.08)'; });
+  div.addEventListener('mouseup', () => { div.style.boxShadow = 'none'; });
     div.addEventListener('click', () => {
       const id = div.getAttribute('data-id');
       const block = blocksCache.find(b => b.id === id);
       if (block) {
         sendFill(block.content);
-        hidePanel();
+        if (!isPinned) hidePanel();
       }
     });
   });
@@ -271,11 +432,36 @@ chrome.storage.onChanged.addListener((changes, area) => {
       featureEnabled = !!changes['cv_resume_feature_enabled'].newValue;
       if (!featureEnabled) { hidePanel(); clearHighlight(); }
     }
+    if (changes[PANEL_PINNED_KEY]) {
+      isPinned = !!changes[PANEL_PINNED_KEY].newValue;
+    }
+    if (changes[PANEL_POS_KEY]) {
+      const v = changes[PANEL_POS_KEY].newValue;
+      savedPos = (v && typeof v.x === 'number' && typeof v.y === 'number') ? v : null;
+    }
     if (changes['cv_resume_blocks']) {
       refreshBlocksCache().then(renderPanelList);
     }
+    if (changes['__cv_resume_panel_size']) {
+      const panel = document.getElementById(FLOAT_PANEL_ID) || createFloatPanel();
+      const size = changes['__cv_resume_panel_size'].newValue;
+      if (size && typeof size.w === 'number' && typeof size.h === 'number') {
+        const w = Math.max(120, Math.min(size.w, Math.max(120, window.innerWidth - 8)));
+        const h = Math.max(80, Math.min(size.h, Math.max(80, window.innerHeight - 8)));
+        panel.style.width = w + 'px';
+        panel.style.height = h + 'px';
+      } else {
+        // 恢复默认尺寸
+        panel.style.width = '300px';
+        panel.style.height = '240px';
+      }
+    }
     if (changes['cv_resume_panel_hide_delay']) {
       loadHideDelay();
+    }
+    if (changes['cv_resume_pin_hide_mode']) {
+      const v = changes['cv_resume_pin_hide_mode'].newValue;
+      if (v === 'never' || v === 'close-only') pinHideMode = v;
     }
   }
 });
@@ -311,6 +497,72 @@ function injectHighlightStyleOnce() {
   document.documentElement.appendChild(style);
 }
 
+function injectPanelThemeStylesOnce() {
+  if (document.getElementById('__cv_resume_panel_theme')) return;
+  const css = `
+  /* Scoped to the floating panel */
+  #${FLOAT_PANEL_ID} {
+    -webkit-font-smoothing: antialiased;
+    backdrop-filter: saturate(140%) contrast(98%);
+  }
+  #${FLOAT_PANEL_ID} .__cv_btn {
+    appearance: none;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #334155;
+    border-radius: 6px;
+    line-height: 1.6;
+    transition: background .15s ease, border-color .15s ease, box-shadow .15s ease, color .15s ease, transform .04s ease;
+  }
+  #${FLOAT_PANEL_ID} .__cv_btn:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+  }
+  #${FLOAT_PANEL_ID} .__cv_btn:active { transform: translateY(1px); }
+  #${FLOAT_PANEL_ID} .__cv_btn-ghost { background: #fff; }
+  #${FLOAT_PANEL_ID} .__cv_btn-primary {
+    background: #2563eb;
+    border-color: #1d4ed8;
+    color: #fff;
+  }
+  #${FLOAT_PANEL_ID} .__cv_btn-primary:hover { background:#1d4ed8; border-color:#1e40af; }
+  #${FLOAT_PANEL_ID} #__cv_pin_btn.is-active {
+    background: #0ea5e9;
+    border-color: #0284c7;
+    color: #fff;
+  }
+  #${FLOAT_PANEL_ID} input, #${FLOAT_PANEL_ID} textarea {
+    outline: none;
+    box-shadow: 0 0 0 0 rgba(37,99,235,0);
+    transition: box-shadow .15s ease, border-color .15s ease;
+  }
+  #${FLOAT_PANEL_ID} input:focus, #${FLOAT_PANEL_ID} textarea:focus {
+    border-color: #60a5fa !important;
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.15);
+  }
+  #${FLOAT_PANEL_ID} #__cv_panel_list > div[data-id] {
+    border: 1px solid transparent;
+    background: #f8fafc;
+  }
+  #${FLOAT_PANEL_ID} #__cv_panel_list > div[data-id]:hover {
+    background: #eef2ff !important;
+    border-color: #c7d2fe !important;
+  }
+  /* subtle separators for list */
+  #${FLOAT_PANEL_ID} #__cv_panel_list > div[data-id] + div[data-id] { margin-top: 4px; }
+  /* scrollbar */
+  #${FLOAT_PANEL_ID} #__cv_body { scrollbar-width: thin; scrollbar-color: #94a3b8 #e2e8f0; }
+  #${FLOAT_PANEL_ID} #__cv_body::-webkit-scrollbar { width: 10px; height: 10px; }
+  #${FLOAT_PANEL_ID} #__cv_body::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 8px; }
+  #${FLOAT_PANEL_ID} #__cv_body::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; border: 2px solid #f1f5f9; }
+  #${FLOAT_PANEL_ID} #__cv_body::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+  `;
+  const style = document.createElement('style');
+  style.id = '__cv_resume_panel_theme';
+  style.textContent = css;
+  document.documentElement.appendChild(style);
+}
+
 window.addEventListener('click', async (e) => {
   const target = e.target;
   const panel = document.getElementById(FLOAT_PANEL_ID);
@@ -331,20 +583,29 @@ window.addEventListener('click', async (e) => {
       let x = e.clientX + 12;
       let y = e.clientY + 12;
       const panel2 = createFloatPanel();
-      panel2.style.display = 'block';
+  panel2.style.display = 'flex';
       // 预设尺寸后再调整避免溢出
       const panelWidth = panel2.offsetWidth || 240;
       const panelHeight = panel2.offsetHeight || 200;
       if (x + panelWidth > viewportWidth - 8) x = viewportWidth - panelWidth - 8;
       if (y + panelHeight > viewportHeight - 8) y = viewportHeight - panelHeight - 8;
-      showPanelAt(x, y);
+      if (isPinned) {
+        // 固定状态下，保持原位置显示；若之前从未移动过，则用计算位置并保存
+        if (!savedPos) {
+          setPanelPosition(x, y, true);
+          await savePanelPosFromStyle();
+        }
+        showPanelAt(x, y); // 内部会优先使用 savedPos
+      } else {
+        showPanelAt(x, y);
+      }
     } else {
       // 功能关闭时不记录 lastActiveElement 不高亮
       return;
     }
   } else {
     // 非可填充：如果点击不在面板内部则延迟隐藏
-    if (panel && !panel.contains(target)) {
+    if (panel && !panel.contains(target) && !isPinned) {
       scheduleHidePanel();
     }
   }
@@ -389,3 +650,86 @@ injectHighlightStyleOnce();
 loadFeatureFlag().then(v => { featureEnabled = v; });
 refreshBlocksCache();
 loadHideDelay();
+loadPinnedState();
+loadSavedPos();
+loadPinHideMode();
+
+function updatePinBtnText(btn) {
+  btn.textContent = isPinned ? '取消固定' : '固定';
+  if (isPinned) {
+    btn.classList.add('is-active');
+  } else {
+    btn.classList.remove('is-active');
+  }
+}
+
+function setPanelPosition(x, y, clamp = true) {
+  const panel = createFloatPanel();
+  let nx = x, ny = y;
+  if (clamp) {
+    const pw = panel.offsetWidth || 240;
+    const ph = panel.offsetHeight || 200;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    nx = Math.max(8, Math.min(nx, vw - pw - 8));
+    ny = Math.max(8, Math.min(ny, vh - ph - 8));
+  }
+  panel.style.left = nx + 'px';
+  panel.style.top = ny + 'px';
+}
+
+async function savePinnedState() {
+  try {
+    await chrome.storage.local.set({ [PANEL_PINNED_KEY]: isPinned });
+  } catch {}
+}
+
+function loadPinnedState() {
+  chrome.storage.local.get([PANEL_PINNED_KEY], (obj) => {
+    isPinned = !!obj[PANEL_PINNED_KEY];
+    const panel = document.getElementById(FLOAT_PANEL_ID);
+    if (panel) {
+      const pinBtn = panel.querySelector('#__cv_pin_btn');
+      if (pinBtn) updatePinBtnText(pinBtn);
+    }
+  });
+}
+
+async function savePanelPosFromStyle() {
+  const panel = document.getElementById(FLOAT_PANEL_ID);
+  if (!panel) return;
+  const left = parseFloat(panel.style.left || '0');
+  const top = parseFloat(panel.style.top || '0');
+  savedPos = { x: left, y: top };
+  try { await chrome.storage.local.set({ [PANEL_POS_KEY]: savedPos }); } catch {}
+}
+
+function loadSavedPos() {
+  chrome.storage.local.get([PANEL_POS_KEY], (obj) => {
+    const v = obj[PANEL_POS_KEY];
+    savedPos = (v && typeof v.x === 'number' && typeof v.y === 'number') ? v : null;
+  });
+}
+
+async function savePanelSizeFromStyle() {
+  const panel = document.getElementById(FLOAT_PANEL_ID);
+  if (!panel) return;
+  const w = parseFloat(panel.style.width || '0');
+  const h = parseFloat(panel.style.height || '0');
+  try { await chrome.storage.local.set({ '__cv_resume_panel_size': { w, h } }); } catch {}
+}
+
+function loadPinHideMode() {
+  chrome.storage.local.get(['cv_resume_pin_hide_mode', '__cv_resume_panel_size'], (obj) => {
+    const v = obj['cv_resume_pin_hide_mode'];
+    if (v === 'never' || v === 'close-only') pinHideMode = v; else pinHideMode = 'never';
+    const size = obj['__cv_resume_panel_size'];
+    const panel = document.getElementById(FLOAT_PANEL_ID) || createFloatPanel();
+    if (size && typeof size.w === 'number' && typeof size.h === 'number') {
+      const w = Math.max(120, Math.min(size.w, Math.max(120, window.innerWidth - 8)));
+      const h = Math.max(80, Math.min(size.h, Math.max(80, window.innerHeight - 8)));
+      panel.style.width = w + 'px';
+      panel.style.height = h + 'px';
+    }
+  });
+}

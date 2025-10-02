@@ -5,6 +5,8 @@ const hideDelayInput = document.getElementById('hideDelayInput');
 const saveBtn = document.getElementById('saveBtn');
 const saveStatus = document.getElementById('saveStatus');
 const backBtn = document.getElementById('backBtn');
+const resetSizeBtn = document.getElementById('resetSizeBtn');
+const resetSizeStatus = document.getElementById('resetSizeStatus');
 
 function load() {
   chrome.storage.local.get([HIDE_DELAY_KEY], obj => {
@@ -26,6 +28,13 @@ function save() {
 saveBtn.addEventListener('click', save);
 backBtn.addEventListener('click', () => {
   chrome.tabs.create({ url: chrome.runtime.getURL('manage.html') });
+});
+
+resetSizeBtn?.addEventListener('click', () => {
+  chrome.storage.local.remove(['__cv_resume_panel_size'], () => {
+    resetSizeStatus.style.display = 'inline';
+    setTimeout(() => { resetSizeStatus.style.display = 'none'; }, 1500);
+  });
 });
 
 load();
