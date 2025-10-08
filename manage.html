@@ -4,64 +4,74 @@
 <meta charset="UTF-8" />
 <title>信息块管理 - 简历填充</title>
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<!-- 复用 panel.css 中的基础样式（原侧边栏样式文件，精简后仍适用于管理页） -->
-<link rel="stylesheet" href="panel.css" />
-<style>
-body { background:#f6f8fa; }
-#container { max-width:760px; margin:0 auto; padding:16px 18px 40px; }
-header h1 { margin:0 0 10px; font-size:20px; }
-.top-bar { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
-.search-box input { width:240px; }
-</style>
+<link rel="stylesheet" href="admin.css" />
 </head>
 <body>
   <!-- 导入方式选择模态框 -->
-  <div id="importModeMask" style="display:none; position:fixed; inset:0; background:rgba(15,23,42,0.45); z-index:1000; align-items:flex-start; justify-content:center; padding:60px 16px; overflow:auto;">
-    <div id="importModeModal" style="background:#fff; width:100%; max-width:520px; box-shadow:0 8px 24px -4px rgba(15,23,42,0.3); border-radius:10px; padding:22px 26px; font-size:14px; line-height:1.5; position:relative;">
-      <h2 style="margin:0 0 12px; font-size:18px;">选择导入方式</h2>
-      <div id="importModeSummary" style="background:#f1f5f9; padding:10px 12px; border-radius:6px; margin-bottom:14px; font-size:13px; color:#334155;"></div>
-      <ol style="margin:0 0 14px 18px; padding:0; font-size:13px; color:#475569;">
-        <li><strong>追加导入</strong>：仅加入新内容，重复(标题+内容)跳过，保留现有顺序在前。</li>
+  <div id="importModeMask" class="cv-modal-mask hidden">
+    <div id="importModeModal" class="cv-modal">
+      <button data-im-act="close" aria-label="关闭" title="关闭" class="cv-modal__close">×</button>
+      <h2>选择导入方式</h2>
+      <div id="importModeSummary" class="cv-modal__summary"></div>
+      <ol class="cv-modal__list">
+        <li><strong>追加导入</strong>：仅加入新内容，重复(标题 + 内容)跳过，保留现有顺序在前。</li>
         <li><strong>替换全部</strong>：清空当前数据后导入文件全部有效信息块。</li>
       </ol>
-      <div style="font-size:12px; color:#64748b; margin-bottom:16px;">去重规则：标题 + 内容 精确匹配；顺序会自动整理为连续数字。</div>
-      <div style="display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;">
-        <button data-im-act="cancel" style="padding:6px 14px;">取消</button>
-        <button data-im-act="replace" class="danger" style="padding:6px 16px; background:#dc2626; color:#fff; border:none; border-radius:4px;">替换全部导入</button>
-        <button data-im-act="append" class="primary" style="padding:6px 16px; background:#0d9488; color:#fff; border:none; border-radius:4px;">追加导入（跳过重复）</button>
+      <div class="cv-modal__footnote">去重规则：标题 + 内容 精确匹配；顺序会自动整理为连续数字。</div>
+      <div class="cv-modal__actions">
+        <button data-im-act="cancel" class="cv-btn cv-btn--ghost">取消</button>
+        <button data-im-act="replace" class="cv-btn cv-btn--danger">替换全部导入</button>
+        <button data-im-act="append" class="cv-btn cv-btn--success">追加导入（跳过重复）</button>
       </div>
-      <button data-im-act="close" aria-label="关闭" title="关闭" style="position:absolute; right:10px; top:10px; background:transparent; border:none; font-size:18px; line-height:1; cursor:pointer; color:#64748b;">×</button>
     </div>
   </div>
-  <div id="container">
-    <header class="top-bar">
-      <h1>信息块管理</h1>
-      <div style="display:flex; gap:8px; align-items:center;">
-        <div class="search-box"><input id="searchInput" placeholder="搜索标题/内容" /></div>
-  <button id="addBtn" class="primary">新增信息块</button>
-  <button id="exportBtn">导出</button>
-  <button id="importBtn">导入</button>
-  <button id="backBtn">返回扩展主页</button>
-  <input id="importFile" type="file" accept="application/json" style="display:none;" />
+  <div id="container" class="cv-shell">
+    <header class="cv-page-header">
+      <div>
+        <h1 class="cv-page-title">信息块管理</h1>
+        <p class="cv-page-desc">集中维护常用信息块，排序、导入导出、快速复制一步完成。</p>
+      </div>
+      <div class="cv-header-actions">
+        <div class="cv-toolbar">
+          <input id="searchInput" class="cv-input" type="search" placeholder="搜索标题或内容" />
+          <button id="addBtn" class="cv-btn cv-btn--primary">新增信息块</button>
+          <button id="exportBtn" class="cv-btn cv-btn--ghost">导出</button>
+          <button id="importBtn" class="cv-btn cv-btn--ghost">导入</button>
+          <button id="backBtn" class="cv-btn cv-btn--soft">返回扩展主页</button>
+          <input id="importFile" type="file" accept="application/json" class="hidden" />
+        </div>
       </div>
     </header>
 
-    <section id="editorSection" class="hidden">
-      <h2 id="editorTitle">新增信息块</h2>
-      <label>标题 <input id="titleInput" placeholder="如：自我介绍" /></label>
-      <label>内容 <textarea id="contentInput" rows="8" placeholder="输入该信息块内容"></textarea></label>
-      <div class="actions">
-        <button id="saveBlockBtn" class="primary">保存</button>
-        <button id="cancelEditBtn">取消</button>
+    <section id="editorSection" class="cv-card hidden">
+      <div class="cv-section-header">
+        <h2 id="editorTitle" class="cv-section-title">新增信息块</h2>
+        <p class="cv-note">可在此快速录入新的信息块，标题可选，内容必填。</p>
+      </div>
+      <div class="cv-field">
+        <label for="titleInput">标题</label>
+        <input id="titleInput" class="cv-input" placeholder="如：自我介绍" />
+      </div>
+      <div class="cv-field">
+        <label for="contentInput">内容</label>
+        <textarea id="contentInput" class="cv-textarea" rows="8" placeholder="输入该信息块内容"></textarea>
+      </div>
+      <div class="cv-editor-actions">
+        <button id="saveBlockBtn" class="cv-btn cv-btn--primary">保存</button>
+        <button id="cancelEditBtn" class="cv-btn cv-btn--ghost">取消</button>
       </div>
     </section>
 
-    <section>
+  <section class="cv-card">
+      <div class="cv-section-header">
+        <h2 class="cv-section-title">信息块列表</h2>
+        <span class="cv-meta">支持拖拽排序 · 行内编辑 · 快捷复制</span>
+      </div>
       <ul id="blockList" class="block-list"></ul>
-      <p id="emptyTip" class="empty">暂无信息块，点击“新增信息块”添加。</p>
+      <div id="emptyTip" class="cv-empty-hint">暂无信息块，点击“新增信息块”即可创建首个信息块。</div>
     </section>
 
-    <footer style="margin-top:30px; font-size:12px; color:#64748b;">
+    <footer class="cv-footer">
       <div>说明：在浏览器弹出窗中开启功能后，点击任意输入框即可在页面内弹出选择面板。</div>
     </footer>
   </div>

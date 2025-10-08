@@ -2,45 +2,60 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8" />
-<title>设置 - 简历填充</title>
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<style>
-body { font-family: system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif; margin:0; background:#f5f7fa; }
-#wrap { max-width:640px; margin:0 auto; padding:20px 24px 60px; }
-h1 { font-size:22px; margin:0 0 18px; }
-fieldset { border:1px solid #e2e8f0; border-radius:8px; padding:16px 18px; background:#fff; margin-bottom:24px; }
-legend { padding:0 8px; font-weight:600; }
-label { display:block; margin:10px 0 4px; font-size:13px; }
-input[type=number] { padding:6px 10px; font-size:14px; width:160px; }
-button { cursor:pointer; padding:8px 16px; font-size:14px; border-radius:6px; border:1px solid #2563eb; background:#2563eb; color:#fff; }
-button.secondary { background:#64748b; border-color:#64748b; }
-.note { font-size:12px; color:#64748b; line-height:1.5; }
-footer { margin-top:40px; font-size:12px; color:#94a3b8; text-align:center; }
-.success-msg { color:#16a34a; font-size:12px; margin-left:10px; }
-</style>
-</head>
-<body>
-  <div id="wrap">
-    <h1>设置</h1>
-    <fieldset>
-      <legend>浮动面板</legend>
-      <label for="hideDelayInput">鼠标移出后自动关闭延迟 (毫秒)</label>
-      <input id="hideDelayInput" type="number" min="0" step="100" />
-      <div class="note">数值为 0 表示鼠标移出立即关闭。建议 400 ~ 1200 范围内。</div>
-      <div style="margin-top:12px;">
-        <button id="saveBtn">保存</button>
-        <span id="saveStatus" class="success-msg" style="display:none;">已保存</span>
+<link rel="stylesheet" href="admin.css" />
+  <main id="wrap" class="cv-shell">
+    <header class="cv-page-header">
+      <div>
+        <h1 class="cv-page-title">设置</h1>
+        <p class="cv-page-desc">调整浮动面板的显示节奏与布局，保持与你的使用习惯一致。</p>
       </div>
-      <div style="margin-top:16px;">
-        <button id="resetSizeBtn" class="secondary" title="恢复面板默认尺寸">恢复默认大小</button>
-        <span id="resetSizeStatus" class="success-msg" style="display:none;">已恢复</span>
+      <div class="cv-header-actions">
+        <button class="cv-btn cv-btn--soft" id="backBtn">返回管理</button>
       </div>
-    </fieldset>
-    <div>
-      <button class="secondary" id="backBtn">返回管理</button>
-    </div>
-    <footer>简历填充扩展 — 设置</footer>
-  </div>
+    </header>
+
+    <section class="cv-card">
+      <div class="cv-section-header">
+        <h2 class="cv-section-title">浮动面板</h2>
+        <span class="cv-meta">影响页面内悬浮面板的展示与布局。</span>
+      </div>
+      <div class="cv-settings-grid">
+        <div class="cv-form-row">
+          <label class="cv-label-inline" for="hideDelayInput">鼠标移出后自动关闭延迟 (毫秒)</label>
+          <input id="hideDelayInput" class="cv-input" type="number" min="0" step="100" />
+          <p class="cv-note">填 0 表示鼠标移出立即关闭，推荐在 400 至 1200 之间以兼顾响应与稳定。</p>
+        </div>
+        <div class="radio-group">
+          <div class="group-label">信息块内容布局</div>
+          <label class="radio-option">
+            <input type="radio" name="layoutMode" value="single" checked />
+            <div class="option-text">
+              <strong>单行展示</strong>
+              <span>标题与内容在同一行快速浏览，信息更紧凑（默认）</span>
+            </div>
+          </label>
+          <label class="radio-option">
+            <input type="radio" name="layoutMode" value="double" />
+            <div class="option-text">
+              <strong>双行展示</strong>
+              <span>标题突出在第一行，内容换行展开，便于审核与阅读</span>
+            </div>
+          </label>
+        </div>
+      </div>
+      <div class="cv-editor-actions" style="margin-top:18px;">
+        <button id="saveBtn" class="cv-btn cv-btn--primary">保存</button>
+        <span id="saveStatus" class="cv-status" style="display:none;">已保存</span>
+      </div>
+      <div class="cv-divider"></div>
+      <div class="cv-actions-bar">
+        <button id="resetSizeBtn" class="cv-btn cv-btn--ghost" title="恢复面板默认尺寸">恢复默认大小</button>
+        <span id="resetSizeStatus" class="cv-status" style="display:none;">已恢复</span>
+      </div>
+    </section>
+
+    <footer class="cv-footer">简历填充扩展 — 设置</footer>
+  </main>
   <script type="module" src="settings.js"></script>
 </body>
 </html>

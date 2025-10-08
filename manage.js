@@ -61,25 +61,27 @@ function renderFiltered() {
     if (editingId === b.id) {
       li.innerHTML = `
         <div class="item-actions">
-          <button data-act="save-inline" class="primary" title="保存">保存</button>
-          <button data-act="cancel-inline" title="取消">取消</button>
+          <button data-act="save-inline" class="cv-btn cv-btn--primary cv-btn--sm" title="保存">保存</button>
+          <button data-act="cancel-inline" class="cv-btn cv-btn--ghost cv-btn--sm" title="取消">取消</button>
         </div>
-        <div style="margin-bottom:4px;">
-          <input data-ref="title" value="${escapeHtml(b.title)}" placeholder="标题" style="width:100%; box-sizing:border-box; padding:6px 8px; font-size:13px; border:1px solid #cbd5e1; border-radius:4px;" />
+        <div class="cv-field">
+          <span class="cv-label">标题</span>
+          <input data-ref="title" value="${escapeHtml(b.title)}" placeholder="标题" class="cv-input" />
         </div>
-        <div>
-          <textarea data-ref="content" rows="6" style="width:100%; box-sizing:border-box; padding:8px 10px; font-size:13px; border:1px solid #cbd5e1; border-radius:4px; resize:vertical;">${escapeHtml(b.content)}</textarea>
+        <div class="cv-field">
+          <span class="cv-label">内容</span>
+          <textarea data-ref="content" rows="6" class="cv-textarea">${escapeHtml(b.content)}</textarea>
         </div>
       `;
     } else {
       li.innerHTML = `
         <div class="item-actions">
-          <button data-act="up" title="上移">↑</button>
-          <button data-act="down" title="下移">↓</button>
-          <button data-act="edit">编辑</button>
-          <button data-act="copy" title="复制该信息块内容到剪贴板">复制</button>
-          <button data-act="insert-after" title="在此后插入新信息块">下方新增</button>
-          <button data-act="delete" class="danger">删除</button>
+          <button data-act="up" class="cv-btn cv-btn--ghost cv-btn--sm" title="上移">上移</button>
+          <button data-act="down" class="cv-btn cv-btn--ghost cv-btn--sm" title="下移">下移</button>
+          <button data-act="edit" class="cv-btn cv-btn--soft cv-btn--sm">编辑</button>
+          <button data-act="copy" class="cv-btn cv-btn--ghost cv-btn--sm" title="复制该信息块内容到剪贴板">复制</button>
+          <button data-act="insert-after" class="cv-btn cv-btn--ghost cv-btn--sm" title="在此后插入新信息块">下方新增</button>
+          <button data-act="delete" class="cv-btn cv-btn--danger cv-btn--sm">删除</button>
         </div>
         <h3>${escapeHtml(b.title)}</h3>
         <pre>${escapeHtml(b.content)}</pre>
@@ -173,16 +175,18 @@ function renderFiltered() {
       const insertLi = document.createElement('li');
       insertLi.className = 'block-item inline-new';
       insertLi.innerHTML = `
-        <div style="margin-bottom:4px; font-weight:bold; color:#0f172a;">在此后新增信息块</div>
+  <div class="cv-inline-heading">在此后新增信息块</div>
         <div class="item-actions">
-          <button data-act="save-insert-after" class="primary" title="保存新增">保存</button>
-          <button data-act="cancel-insert-after" title="取消">取消</button>
+          <button data-act="save-insert-after" class="cv-btn cv-btn--primary cv-btn--sm" title="保存新增">保存</button>
+          <button data-act="cancel-insert-after" class="cv-btn cv-btn--ghost cv-btn--sm" title="取消">取消</button>
         </div>
-        <div style="margin-bottom:4px;">
-          <input data-ref="new-title" placeholder="标题 (可选)" style="width:100%; box-sizing:border-box; padding:6px 8px; font-size:13px; border:1px solid #cbd5e1; border-radius:4px;" />
+        <div class="cv-field">
+          <span class="cv-label">标题 (可选)</span>
+          <input data-ref="new-title" class="cv-input" placeholder="如：擅长技能概述" />
         </div>
-        <div>
-          <textarea data-ref="new-content" rows="5" placeholder="内容 (必填)" style="width:100%; box-sizing:border-box; padding:8px 10px; font-size:13px; border:1px solid #cbd5e1; border-radius:4px; resize:vertical;"></textarea>
+        <div class="cv-field">
+          <span class="cv-label">内容 (必填)</span>
+          <textarea data-ref="new-content" rows="5" class="cv-textarea" placeholder="输入该信息块内容"></textarea>
         </div>
       `;
       blockListEl.appendChild(insertLi);

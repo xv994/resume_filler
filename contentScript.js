@@ -10,6 +10,7 @@ const FLOAT_PANEL_ID = '__cv_resume_float_panel';
 const FEATURE_FLAG_KEY = 'cv_resume_feature_enabled';
 const PANEL_PINNED_KEY = 'cv_resume_panel_pinned';
 const PANEL_POS_KEY = 'cv_resume_panel_pos'; // { x:number, y:number }
+const PANEL_LAYOUT_KEY = 'cv_resume_panel_layout';
 let featureEnabled = false;
 let blocksCache = [];
 let hideTimer = null;
@@ -17,12 +18,16 @@ let hideDelay = 800; // 从设置读取的延迟，用于鼠标离开面板后�
 let isPinned = false;
 let pinHideMode = 'close-only'; // 'close-only' | 'never'
 let savedPos = null; // {x,y} | null
+let panelLayoutMode = 'single'; // 'single' | 'double'
 const dragState = { active: false, startX: 0, startY: 0, panelStartLeft: 0, panelStartTop: 0 };
 const resizeState = { active: false, startX: 0, startY: 0, startW: 0, startH: 0 };
 
 function createFloatPanel() {
   let panel = document.getElementById(FLOAT_PANEL_ID);
-  if (panel) return panel;
+  if (panel) {
+    applyPanelLayoutClass(panel);
+    return panel;
+  }
   panel = document.createElement('div');
   panel.id = FLOAT_PANEL_ID;
   panel.style.position = 'fixed';
@@ -78,6 +83,7 @@ function createFloatPanel() {
   if (footerEl) {
     footerEl.style.position = 'relative';
   }
+  applyPanelLayoutClass(panel);
   // 统一按钮风格
   try {
     const pinBtn0 = panel.querySelector('#__cv_pin_btn');
@@ -248,6 +254,7 @@ function showPanelAt(x, y) {
     setPanelPosition(x, y, true);
   }
   panel.style.display = 'flex';
+  applyPanelLayoutClass(panel);
   // 进入动效
   requestAnimationFrame(() => {
     panel.style.opacity = '1';
@@ -272,12 +279,32 @@ async function refreshBlocksCache() {
   blocksCache = await loadBlocks();
 }
 
-function renderPanelList() {
-  // 确保面板已存在
-  if (!document.getElementById(FLOAT_PANEL_ID)) {
-    createFloatPanel();
+function copyToClipboard(text) {
+  if (navigator?.clipboard?.writeText) {
+    return navigator.clipboard.writeText(text);
   }
-  const listContainer = document.getElementById('__cv_panel_list');
+  return new Promise((resolve, reject) => {
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      if (ok) resolve(); else reject(new Error('复制失败'));
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function renderPanelList() {
+  const panel = createFloatPanel();
+  applyPanelLayoutClass(panel);
+  const listContainer = panel.querySelector('#__cv_panel_list');
   if (!listContainer) return; // 仍未创建成功则放弃
   let html = '';
   // 显示全部信息块；排序规则：
@@ -293,16 +320,50 @@ function renderPanelList() {
     display.sort((a,b)=> (b.updatedAt||0) - (a.updatedAt||0));
   }
   if (!display.length) {
-    html = '<div style="padding:6px 4px; color:#94a3b8;">暂无信息块</div>';
+    html = '<div class="__cv_panel_empty">暂无信息块</div>';
   } else {
-    html = display.map(b => `<div data-id="${b.id}" style="padding:6px 8px; border-radius:6px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border:1px solid transparent; background:#f8fafc;">${escapeHtml(b.title)}</div>`).join('');
+    html = display.map(b => {
+      const safeTitle = escapeHtml(b.title || '未命名');
+      const normalizedContent = (b.content || '').replace(/\s+/g, ' ').trim();
+      const preview = normalizedContent.length > 100 ? normalizedContent.slice(0, 100) + '…' : normalizedContent;
+      const safePreview = escapeHtml(preview || '（无内容）');
+      return `
+        <div data-id="${b.id}" class="__cv_panel_item">
+          <button type="button" class="__cv_copy_btn" data-copy-id="${b.id}" title="复制内容" aria-label="复制内容">
+            <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" class="__cv_copy_icon">
+              <path d="M6.5 3.5h7a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+              <path d="M4.5 6.5h-1a1 1 0 0 0-1 1V16a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-1" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <div class="__cv_panel_text">
+            <span class="__cv_item_title">${safeTitle}</span>
+            <span class="__cv_item_content${normalizedContent ? '' : ' is-empty'}">${safePreview}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
   }
   listContainer.innerHTML = html;
   listContainer.querySelectorAll('div[data-id]').forEach(div => {
-  div.addEventListener('mouseenter', () => { div.style.background = '#eef2ff'; div.style.borderColor = '#c7d2fe'; });
-  div.addEventListener('mouseleave', () => { div.style.background = '#f8fafc'; div.style.borderColor = 'transparent'; });
-  div.addEventListener('mousedown', () => { div.style.boxShadow = 'inset 0 1px 2px rgba(2,6,23,.08)'; });
-  div.addEventListener('mouseup', () => { div.style.boxShadow = 'none'; });
+    const copyBtn = div.querySelector('button.__cv_copy_btn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const id = copyBtn.getAttribute('data-copy-id');
+        const block = blocksCache.find(b => b.id === id);
+        if (!block) return;
+        if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; }
+        copyBtn.classList.remove('is-copied', 'is-error');
+        try {
+          await copyToClipboard(block.content || '');
+          copyBtn.classList.add('is-copied');
+          setTimeout(() => copyBtn.classList.remove('is-copied'), 1200);
+        } catch (err) {
+          copyBtn.classList.add('is-error');
+          setTimeout(() => copyBtn.classList.remove('is-error'), 1200);
+        }
+      });
+    }
     div.addEventListener('click', () => {
       const id = div.getAttribute('data-id');
       const block = blocksCache.find(b => b.id === id);
@@ -463,6 +524,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
       const v = changes['cv_resume_pin_hide_mode'].newValue;
       if (v === 'never' || v === 'close-only') pinHideMode = v;
     }
+    if (changes[PANEL_LAYOUT_KEY]) {
+      const v = changes[PANEL_LAYOUT_KEY].newValue;
+      panelLayoutMode = (v === 'double' || v === 'single') ? v : 'single';
+      applyPanelLayoutClass(document.getElementById(FLOAT_PANEL_ID));
+      renderPanelList();
+    }
   }
 });
 
@@ -544,12 +611,121 @@ function injectPanelThemeStylesOnce() {
     border: 1px solid transparent;
     background: #f8fafc;
   }
-  #${FLOAT_PANEL_ID} #__cv_panel_list > div[data-id]:hover {
+  #${FLOAT_PANEL_ID} .__cv_panel_empty {
+    padding: 6px 4px;
+    color: #94a3b8;
+  }
+  #${FLOAT_PANEL_ID} .__cv_panel_item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    background: #f8fafc;
+    transition: background .15s ease, border-color .15s ease, box-shadow .15s ease;
+  }
+  #${FLOAT_PANEL_ID} .__cv_panel_item:hover {
     background: #eef2ff !important;
     border-color: #c7d2fe !important;
   }
-  /* subtle separators for list */
-  #${FLOAT_PANEL_ID} #__cv_panel_list > div[data-id] + div[data-id] { margin-top: 4px; }
+  #${FLOAT_PANEL_ID} .__cv_panel_item + .__cv_panel_item { margin-top: 4px; }
+  #${FLOAT_PANEL_ID} .__cv_panel_text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: center;
+    column-gap: 6px;
+  }
+  #${FLOAT_PANEL_ID} .__cv_item_title {
+    font-weight: 600;
+    color: #1f2937;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  #${FLOAT_PANEL_ID} .__cv_item_content {
+    font-size: 11px;
+    color: #64748b;
+    line-height: 1.4;
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #${FLOAT_PANEL_ID} .__cv_item_content::before {
+    content: '·';
+    margin: 0 4px;
+    color: #cbd5e1;
+    font-weight: 600;
+    flex: 0 0 auto;
+  }
+  #${FLOAT_PANEL_ID} .__cv_item_content.is-empty {
+    color: #9ca3af;
+  }
+  #${FLOAT_PANEL_ID} .__cv_item_content.is-empty::before {
+    content: '';
+    margin: 0;
+  }
+  #${FLOAT_PANEL_ID}.__cv_layout-double .__cv_panel_item {
+    align-items: flex-start;
+  }
+  #${FLOAT_PANEL_ID}.__cv_layout-double .__cv_panel_text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  #${FLOAT_PANEL_ID}.__cv_layout-double .__cv_item_title {
+    white-space: normal;
+  }
+  #${FLOAT_PANEL_ID}.__cv_layout-double .__cv_item_content {
+    display: block;
+    white-space: normal;
+    text-overflow: unset;
+    line-height: 1.45;
+  }
+  #${FLOAT_PANEL_ID}.__cv_layout-double .__cv_item_content::before {
+    content: '';
+    margin: 0;
+  }
+  #${FLOAT_PANEL_ID} .__cv_copy_btn {
+    border: none;
+    background: transparent;
+    color: #64748b;
+    padding: 4px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background .15s ease, color .15s ease, transform .04s ease;
+    flex: 0 0 auto;
+  }
+  #${FLOAT_PANEL_ID} .__cv_copy_btn:hover {
+    background: rgba(99,102,241,0.12);
+    color: #4338ca;
+  }
+  #${FLOAT_PANEL_ID} .__cv_copy_btn:active { transform: translateY(1px); }
+  #${FLOAT_PANEL_ID} .__cv_copy_btn.is-copied {
+    color: #0f766e;
+    background: rgba(16,185,129,0.12);
+  }
+  #${FLOAT_PANEL_ID} .__cv_copy_btn.is-error {
+    color: #dc2626;
+    background: rgba(220,38,38,0.12);
+  }
+  #${FLOAT_PANEL_ID} .__cv_copy_icon {
+    width: 16px;
+    height: 16px;
+    pointer-events: none;
+  }
   /* scrollbar */
   #${FLOAT_PANEL_ID} #__cv_body { scrollbar-width: thin; scrollbar-color: #94a3b8 #e2e8f0; }
   #${FLOAT_PANEL_ID} #__cv_body::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -653,6 +829,7 @@ loadHideDelay();
 loadPinnedState();
 loadSavedPos();
 loadPinHideMode();
+loadPanelLayoutMode();
 
 function updatePinBtnText(btn) {
   btn.textContent = isPinned ? '取消固定' : '固定';
@@ -661,6 +838,12 @@ function updatePinBtnText(btn) {
   } else {
     btn.classList.remove('is-active');
   }
+}
+
+function applyPanelLayoutClass(panel) {
+  if (!panel) return;
+  panel.classList.remove('__cv_layout-single', '__cv_layout-double');
+  panel.classList.add(panelLayoutMode === 'double' ? '__cv_layout-double' : '__cv_layout-single');
 }
 
 function setPanelPosition(x, y, clamp = true) {
@@ -731,5 +914,14 @@ function loadPinHideMode() {
       panel.style.width = w + 'px';
       panel.style.height = h + 'px';
     }
+  });
+}
+
+function loadPanelLayoutMode() {
+  chrome.storage.local.get([PANEL_LAYOUT_KEY], (obj) => {
+    const v = obj[PANEL_LAYOUT_KEY];
+    panelLayoutMode = (v === 'double' || v === 'single') ? v : 'single';
+    applyPanelLayoutClass(document.getElementById(FLOAT_PANEL_ID));
+    renderPanelList();
   });
 }
