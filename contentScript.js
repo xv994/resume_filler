@@ -11,6 +11,7 @@ const FEATURE_FLAG_KEY = 'cv_resume_feature_enabled';
 const PANEL_PINNED_KEY = 'cv_resume_panel_pinned';
 const PANEL_POS_KEY = 'cv_resume_panel_pos'; // { x:number, y:number }
 const PANEL_LAYOUT_KEY = 'cv_resume_panel_layout';
+const PANEL_SCROLL_KEY = 'cv_resume_panel_scroll';
 let featureEnabled = false;
 let blocksCache = [];
 let hideTimer = null;
@@ -19,6 +20,9 @@ let isPinned = false;
 let pinHideMode = 'close-only'; // 'close-only' | 'never'
 let savedPos = null; // {x,y} | null
 let panelLayoutMode = 'single'; // 'single' | 'double'
+let savedPanelScrollTop = 0;
+let panelScrollLoaded = false;
+let panelScrollSaveTimer = null;
 const dragState = { active: false, startX: 0, startY: 0, panelStartLeft: 0, panelStartTop: 0 };
 const resizeState = { active: false, startX: 0, startY: 0, startW: 0, startH: 0 };
 
@@ -79,6 +83,11 @@ function createFloatPanel() {
       <button id="__cv_close_btn" style="padding:4px 10px; font-size:12px; cursor:pointer;">关闭</button>
     </div>`;
   document.documentElement.appendChild(panel);
+  const bodyEl = panel.querySelector('#__cv_body');
+  if (bodyEl) {
+    bodyEl.addEventListener('scroll', onPanelBodyScroll, { passive: true });
+    applySavedPanelScroll();
+  }
   const footerEl = panel.querySelector('#__cv_footer');
   if (footerEl) {
     footerEl.style.position = 'relative';
@@ -373,6 +382,57 @@ function renderPanelList() {
       }
     });
   });
+  applySavedPanelScroll();
+}
+
+function onPanelBodyScroll(ev) {
+  if (!ev || !ev.target) return;
+  updatePanelScrollState(ev.target.scrollTop || 0, true);
+}
+
+function updatePanelScrollState(value, persist = true) {
+  const numeric = Number.isFinite(value) ? value : 0;
+  const sanitized = Math.max(0, Math.round(numeric));
+  if (sanitized === savedPanelScrollTop && (persist ? panelScrollLoaded : true)) {
+    return;
+  }
+  savedPanelScrollTop = sanitized;
+  if (!persist) {
+    return;
+  }
+  panelScrollLoaded = true;
+  if (panelScrollSaveTimer) {
+    clearTimeout(panelScrollSaveTimer);
+  }
+  panelScrollSaveTimer = setTimeout(() => {
+    panelScrollSaveTimer = null;
+    try {
+      chrome.storage.local.set({ [PANEL_SCROLL_KEY]: savedPanelScrollTop });
+    } catch {}
+  }, 160);
+}
+
+function applySavedPanelScroll() {
+  if (!panelScrollLoaded) return;
+  const panel = document.getElementById(FLOAT_PANEL_ID);
+  if (!panel) return;
+  const body = panel.querySelector('#__cv_body');
+  if (!body) return;
+  if (Math.abs((body.scrollTop || 0) - savedPanelScrollTop) <= 1) return;
+  body.scrollTop = savedPanelScrollTop;
+}
+
+function loadPanelScrollPosition() {
+  chrome.storage.local.get([PANEL_SCROLL_KEY], (obj) => {
+    const raw = obj ? obj[PANEL_SCROLL_KEY] : 0;
+    if (typeof raw === 'number' && raw >= 0) {
+      savedPanelScrollTop = Math.round(raw);
+    } else {
+      savedPanelScrollTop = 0;
+    }
+    panelScrollLoaded = true;
+    applySavedPanelScroll();
+  });
 }
 
 // ====== Quick Add Block ======
@@ -420,8 +480,11 @@ function initQuickAdd(panelRoot) {
       await refreshBlocksCache();
       renderPanelList();
       // 高亮刚添加的（可选：暂时滚动到顶部）
-      const list = panelRoot.querySelector('#__cv_panel_list');
-      if (list) list.scrollTop = 0;
+      const body = panelRoot.querySelector('#__cv_body');
+      if (body) {
+        body.scrollTop = 0;
+        updatePanelScrollState(0, true);
+      }
       // 保留输入框便于继续添加；如果想自动关闭可 showWrap(false)
       contentInput.value = '';
       titleInput.value = '';
@@ -529,6 +592,16 @@ chrome.storage.onChanged.addListener((changes, area) => {
       panelLayoutMode = (v === 'double' || v === 'single') ? v : 'single';
       applyPanelLayoutClass(document.getElementById(FLOAT_PANEL_ID));
       renderPanelList();
+    }
+    if (changes[PANEL_SCROLL_KEY]) {
+      const v = changes[PANEL_SCROLL_KEY].newValue;
+      if (typeof v === 'number' && v >= 0) {
+        savedPanelScrollTop = Math.round(v);
+        panelScrollLoaded = true;
+        if (!panelScrollSaveTimer) {
+          applySavedPanelScroll();
+        }
+      }
     }
   }
 });
@@ -830,6 +903,7 @@ loadPinnedState();
 loadSavedPos();
 loadPinHideMode();
 loadPanelLayoutMode();
+loadPanelScrollPosition();
 
 function updatePinBtnText(btn) {
   btn.textContent = isPinned ? '取消固定' : '固定';
